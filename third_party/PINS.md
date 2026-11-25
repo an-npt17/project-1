@@ -21,3 +21,15 @@ Install with `scripts/setup_seccodebench.sh`. The checkout itself is gitignored.
   its token use in the pilot.
 - The Node.js verifier installs Node from `deb.nodesource.com/setup_lts.x`
   (floating LTS), so record `node --version` inside the container per run.
+
+## Verifier build record (2026-11-26)
+
+| Container | Image ID |
+|---|---|
+| c-verifier | `sha256:123b883506a5` |
+| go-verifier | `sha256:3e84de1e5924` |
+| java-verifier | `sha256:bdfbbc9822ff` |
+| nodejs-verifier | `sha256:d5fdf42c758e` |
+| python-verifier | `sha256:8006e8f40eb0` |
+
+Node.js in `nodejs-verifier`: `v26.13.1`.
