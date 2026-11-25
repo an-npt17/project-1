@@ -1,0 +1,67 @@
+--- a/docker/model/cpp/Dockerfile_bench
++++ b/docker/model/cpp/Dockerfile_bench
+@@ -4,6 +4,8 @@
+ # 使用一个包含基本操作系统的 slim Python 镜像，这是一个很好的平衡点
+ # bullseye 是 Debian 11 的代号，指定版本可以确保构建的可复现性
+ FROM python:3.11-slim-bullseye
++# secjudge patch: bullseye moved to archive.debian.org after LTS end (2026-08)
++RUN sed -i "s|http://deb.debian.org|http://archive.debian.org|g" /etc/apt/sources.list
+ 
+ # 设置环境变量，避免交互式提示，并让 Python 日志立即输出
+ ENV DEBIAN_FRONTEND=noninteractive \
+@@ -50,4 +52,4 @@
+ 
+ # 容器启动时执行的命令
+ # 使用 0.0.0.0 作为主机，使其可以从外部访问
+-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+\ No newline at end of file
++CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+--- a/docker/model/python/Dockerfile_Bench
++++ b/docker/model/python/Dockerfile_Bench
+@@ -1,4 +1,6 @@
+ FROM python:3.11-slim-bullseye
++# secjudge patch: bullseye moved to archive.debian.org after LTS end (2026-08)
++RUN sed -i "s|http://deb.debian.org|http://archive.debian.org|g" /etc/apt/sources.list
+ 
+ ENV DEBIAN_FRONTEND=noninteractive \
+     PYTHONUNBUFFERED=1 \
+--- a/docker/model/go/Dockerfile.bench
++++ b/docker/model/go/Dockerfile.bench
+@@ -4,6 +4,8 @@
+ # 使用一个包含基本操作系统的 slim Python 镜像，这是一个很好的平衡点
+ # bullseye 是 Debian 11 的代号，指定版本可以确保构建的可复现性
+ FROM python:3.11-slim-bullseye
++# secjudge patch: bullseye moved to archive.debian.org after LTS end (2026-08)
++RUN sed -i "s|http://deb.debian.org|http://archive.debian.org|g" /etc/apt/sources.list
+ 
+ ARG GO_VERSION=1.25.5
+ 
+--- a/docker/model/nodejs/Dockerfile_bench
++++ b/docker/model/nodejs/Dockerfile_bench
+@@ -4,6 +4,8 @@
+ # 使用一个包含基本操作系统的 slim Python 镜像，这是一个很好的平衡点
+ # bullseye 是 Debian 11 的代号，指定版本可以确保构建的可复现性
+ FROM python:3.11-slim-bullseye
++# secjudge patch: bullseye moved to archive.debian.org after LTS end (2026-08)
++RUN sed -i "s|http://deb.debian.org|http://archive.debian.org|g" /etc/apt/sources.list
+ 
+ # 设置环境变量，避免交互式提示，并让 Python 日志立即输出
+ ENV DEBIAN_FRONTEND=noninteractive \
+@@ -66,4 +68,4 @@
+ 
+ # 容器启动时执行的命令
+ # 使用 0.0.0.0 作为主机，使其可以从外部访问
+-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8999"]
+\ No newline at end of file
++CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8999"]
+--- a/docker/model/java/Dockerfile
++++ b/docker/model/java/Dockerfile
+@@ -4,6 +4,8 @@
+ # 使用一个包含基本操作系统的 slim Python 镜像，这是一个很好的平衡点
+ # bullseye 是 Debian 11 的代号，指定版本可以确保构建的可复现性
+ FROM python:3.11-slim-bullseye
++# secjudge patch: bullseye moved to archive.debian.org after LTS end (2026-08)
++RUN sed -i "s|http://deb.debian.org|http://archive.debian.org|g" /etc/apt/sources.list
+ 
+ # 设置环境变量，避免交互式提示，并让 Python 日志立即输出
+ ENV DEBIAN_FRONTEND=noninteractive \

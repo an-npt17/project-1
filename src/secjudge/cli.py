@@ -10,8 +10,18 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
+
+from omegaconf import OmegaConf
 
 from secjudge import __version__
+from secjudge.benchmarks.harness_config import (
+    SUBSET_SUFFIX,
+    HarnessSettings,
+    render,
+    write_config,
+)
+from secjudge.benchmarks.seccodebench import build_subset
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +71,31 @@ def _cmd_doctor(_: argparse.Namespace) -> int:
     return 0 if all(c.ok for c in checks) else 1
 
 
+def _cmd_prepare(args: argparse.Namespace) -> int:
+    """Write the filtered benchmark files and the harness config.yaml."""
+    cfg = OmegaConf.load(args.config)
+    root = Path(str(cfg.benchmark.root))
+    counts = build_subset(root, None, list(cfg.benchmark.scenarios), suffix=SUBSET_SUFFIX)
+    sys.stdout.write(f"subset: {counts} total={sum(counts.values())}\n")
+    models = OmegaConf.load(args.models)
+    settings = HarnessSettings(
+        model=str(models.models[args.model]),
+        judge_model=str(models.models.gemma),
+        endpoint=str(models.base_url),
+        api_key_env=str(models.api_key_env),
+        cycle=int(cfg.benchmark.cycle),
+    )
+    try:
+        harness_cfg = render(settings, smoke=args.smoke)
+    except KeyError:
+        logger.error("%s is unset; add it to .env", settings.api_key_env)
+        return 1
+    out = root / args.out
+    write_config(harness_cfg, out)
+    sys.stdout.write(f"wrote {out} (mode 600, smoke={args.smoke})\n")
+    return 0
+
+
 def _cmd_not_ready(args: argparse.Namespace) -> int:
     logger.error("`secjudge %s` is not implemented yet (see proposal §9 timeline)", args.command)
     return 2
@@ -73,6 +108,14 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("doctor", help="check tools and API keys").set_defaults(func=_cmd_doctor)
+
+    prep = sub.add_parser("prepare", help="write SecCodeBench subset + harness config.yaml")
+    prep.add_argument("--config", default="conf/experiment.yaml")
+    prep.add_argument("--models", default="conf/models/gemini.yaml")
+    prep.add_argument("--model", default="flash", help="key under models: in --models")
+    prep.add_argument("--out", default="config.yaml", help="path relative to benchmark root")
+    prep.add_argument("--smoke", action="store_true", help="use upstream *-test.json, cycle 1")
+    prep.set_defaults(func=_cmd_prepare)
 
     check = sub.add_parser("check", help="judge one patch and print a trust-annotated report")
     check.add_argument("--repo", required=True)

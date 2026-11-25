@@ -1,0 +1,23 @@
+# Third-party pins
+
+| Component | Version | Source | SHA-256 (tarball) |
+|---|---|---|---|
+| SecCodeBench | `v2.2.0` (commit `67126efb88c6dd75f1fb4963048cab2f7b23d83d`) | github.com/alibaba/sec-code-bench | `6557e55eb1a992c28dc5283696e6b978c9516d43b4ae66085d2655b96fa7b6ac` |
+
+Install with `scripts/setup_seccodebench.sh`. The checkout itself is gitignored.
+
+## Local patches (`patches/`)
+
+- `seccodebench-v2.2.0-debian-archive.patch`: all five verifier images use
+  `python:3.11-slim-bullseye`. Debian 11 LTS ended in 2026-08, and `apt-get` now
+  gets 404 from `deb.debian.org/debian-security`. The patch points apt at
+  `archive.debian.org`. Package versions are unchanged.
+
+## Known upstream quirks
+
+- Java is listed in `languages_need_llm_judges`, so the harness refuses to run
+  Java without `judge_llms`, even after the 8 `LLMTester` cases are dropped.
+  `secjudge prepare` passes one judge (Gemma). It should never be called; check
+  its token use in the pilot.
+- The Node.js verifier installs Node from `deb.nodesource.com/setup_lts.x`
+  (floating LTS), so record `node --version` inside the container per run.
