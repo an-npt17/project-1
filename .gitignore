@@ -18,9 +18,14 @@ codeql-db*/
 # Secrets
 .env
 .env.*
+!.env.example
 
 # Scratch
 temp/
 
 # Claude Code session logs (hook output)
 **/.claude/logs/
+
+# Third-party benchmark checkouts (pinned in third_party/PINS.md)
+third_party/*/
+third_party/*.tar.gz

@@ -1,0 +1,2 @@
+enabled: [codeql, semgrep, llm_gemini_flash, llm_gemma]
+restrict_to_target_lines: true

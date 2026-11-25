@@ -1,5 +1,5 @@
 {
-  description = "Capstone: SAST-feedback loop for secure LLM code generation";
+  description = "Capstone: secjudge — validity of SAST vs LLM security judges";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
