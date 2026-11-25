@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Nix / direnv
+result
+result-*
+.direnv/
+
+# Experiments
+outputs/
+codeql-db*/
+
+# Secrets
+.env
+.env.*
+
+# Scratch
+temp/
+
+# Claude Code session logs (hook output)
+**/.claude/logs/
