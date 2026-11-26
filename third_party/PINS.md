@@ -46,3 +46,12 @@ Node.js in `nodejs-verifier`: `v26.13.1`.
 - Probe latency for a 1-token reply: Gemma 4 31B took 40 s, Gemini 3.8 Flash
   55 s. Flash used about 88 hidden thinking tokens. Gemma puts `<thought>…`
   text inside `content`, and the LLM judge parser must strip it.
+- `seccodebench-v2.2.0-harness-fixes.patch` makes two changes:
+  1. `docker/entrypoint.sh` printed the full API keys (`Eval LLM: provider::model::KEY::endpoint`).
+     The patch masks them. **Any key used before this patch must be rotated.**
+  2. `pyproject.toml`: the tag has no `uv.lock`, so `uv sync` resolved openai 3.x
+     and anthropic 2.x, which no longer pull in `httpx`. The harness then crashed
+     with `ModuleNotFoundError: httpx`. The patch adds `exclude-newer = 2026-02-17`
+     (the release date), which resolves openai 2.21.0, anthropic 0.79.0 and httpx 0.28.1.
+- The key is still passed to the harness on its command line, so it shows in
+  `ps` inside the container. That is acceptable on a single-user machine.
