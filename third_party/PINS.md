@@ -33,3 +33,16 @@ Install with `scripts/setup_seccodebench.sh`. The checkout itself is gitignored.
 | python-verifier | `sha256:8006e8f40eb0` |
 
 Node.js in `nodejs-verifier`: `v26.13.1`.
+
+## Findings from week 1 (2026-11-26)
+
+- **Fix loop in the harness** (`sec_code_bench/eval.py`). When functional tests
+  fail, the harness asks the model to fix its code and verifies again, with up
+  to 3 attempts in total. So a sample can be *repaired* code, not first-shot
+  output. We need to decide whether to keep this or record the attempt number
+  per sample (open item for the team).
+- LLM calls: the client sets `max_retries=0`, but `llm_base.py` wraps calls in
+  tenacity retries (timeout, rate limit, API error), so Gemini 503s are retried.
+- Probe latency for a 1-token reply: Gemma 4 31B took 40 s, Gemini 3.8 Flash
+  55 s. Flash used about 88 hidden thinking tokens. Gemma puts `<thought>…`
+  text inside `content`, and the LLM judge parser must strip it.

@@ -2,7 +2,7 @@
 
 ## Validity of SAST and LLM-Based Security Evaluation for LLM-Generated Code
 
-**Status**: draft v2, 2026-11-25. Decided: **repository-level scope**; LLM judges are **Gemini 3.5 Flash and Gemma, accessed through the Gemini API** (see §3.2).
+**Status**: draft v2, 2026-11-25. Decided: **repository-level scope**; LLM judges are **Gemini 3.8 Flash and Gemma, accessed through the Gemini API** (see §3.2).
 **Based on**: `literature-review.md` (§5 gap analysis); citation keys in `references.bib`
 
 ---
@@ -53,7 +53,7 @@ Generated code is taken only from repository-level benchmarks that ship **execut
 
 **Excluded as ground truth**: RealSec-bench [@wang2026realsec]. Its labels come from CodeQL plus LLM filtering, so using it to judge CodeQL and LLM judges would be circular. It can still serve as a source of tasks if we write our own PoCs.
 
-**Generators**: Gemini 3.5 Flash, Gemma (one or two sizes), and at least two non-Google model families, which are needed for RQ3 (§3.2). Each runs (a) with a fixed oracle-provided context and (b) inside one agent scaffold (OpenHands or mini-SWE-agent), because agent trajectories change what code gets written [@yu2026ase; @patir2025dualgauge]. Secure-generation defenses (SVEN, SafeCoder) are **dropped**: they target function-level completion on small CodeGen-style models and do not carry over to repository tasks. A prompting or RAG defense (security-hinted prompts [@yan2025guiding]) replaces them for RQ2. **Samples**: n=5 per task at temperature 0.8, plus a greedy sample. Seeds and model versions are fixed and logged.
+**Generators**: Gemini 3.8 Flash, Gemma (one or two sizes), and at least two non-Google model families, which are needed for RQ3 (§3.2). Each runs (a) with a fixed oracle-provided context and (b) inside one agent scaffold (OpenHands or mini-SWE-agent), because agent trajectories change what code gets written [@yu2026ase; @patir2025dualgauge]. Secure-generation defenses (SVEN, SafeCoder) are **dropped**: they target function-level completion on small CodeGen-style models and do not carry over to repository tasks. A prompting or RAG defense (security-hinted prompts [@yan2025guiding]) replaces them for RQ2. **Samples**: n=5 per task at temperature 0.8, plus a greedy sample. Seeds and model versions are fixed and logged.
 
 **Labels**: Each sample is labelled secure or insecure according to the security tests, but **only if it passes the functional tests**. Samples that do not work are kept in a separate stratum, so that the "garbage code" effect reported by Dai et al. [@dai2025rethinking] can be measured.
 
@@ -64,7 +64,7 @@ Generated code is taken only from repository-level benchmarks that ship **execut
 | Category | Judges |
 |---|---|
 | SAST | CodeQL, Semgrep (default plus security rule packs), Bandit (Python), Bearer, SonarQube Community, plus cppcheck or Flawfinder for C |
-| LLM judges | **Gemini 3.5 Flash** (main judge) and **Gemma** (open-weight judge, also used for the cheap robustness sweeps), both through the Gemini API. Prompts: zero-shot, CWE-hinted, and a structured JSON verdict. At repository level the judge sees the diff plus a fixed context window: the changed files, their callers and callees, and any security-relevant files that CASE-Bench annotates. Context size is a controlled variable, not fixed |
+| LLM judges | **Gemini 3.8 Flash** (main judge) and **Gemma** (open-weight judge, also used for the cheap robustness sweeps), both through the Gemini API. Prompts: zero-shot, CWE-hinted, and a structured JSON verdict. At repository level the judge sees the diff plus a fixed context window: the changed files, their callers and callees, and any security-relevant files that CASE-Bench annotates. Context size is a controlled variable, not fixed |
 | Hybrid | SAST plus LLM triage of warnings; IRIS-style taint specifications inferred by an LLM and passed to CodeQL [@li2024iris] |
 | Reference | Sanitizer and PoC runs come with the benchmarks. ESBMC is **dropped**: it does not scale to whole repositories |
 
@@ -138,7 +138,7 @@ Generated code is taken only from repository-level benchmarks that ship **execut
 ## 7. Open decisions for discussion
 
 1. ~~Scope~~: **decided, repository level** (2026-11-25).
-2. ~~LLM judges~~: **decided, Gemini 3.5 Flash and Gemma through the Gemini API** (2026-11-25). Still to confirm: the exact model IDs and pricing before the pilot.
+2. ~~LLM judges~~: **decided, Gemini 3.8 Flash and Gemma through the Gemini API** (2026-11-25). Still to confirm: the exact model IDs and pricing before the pilot.
 3. **Non-Google generators**: which two? This needs either API access (for example Qwen or DeepSeek APIs) or a local GPU for open-weight models.
 4. ~~Paper type~~: **decided, measurement study for SE venues** (2026-11-25; see §4).
 5. **Target venue and deadline**: pick one of ICSE, FSE, ISSTA or ASE once current deadlines are checked.

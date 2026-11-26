@@ -17,8 +17,8 @@ Teams increasingly check AI-written code with static analysis tools (SAST, such 
 
 ## 2. Research questions
 
-- **RQ1 (Accuracy)**: Compared with runnable exploit and proof-of-concept (PoC) tests, how accurate are CodeQL, Semgrep, Gemini 3.5 Flash and Gemma as security judges of LLM-written code inside complete projects, per CWE and per language?
-- **RQ2 (Does the judge change the conclusion?)**: When we compare four generation setups (Gemini 3.5 Flash or Gemma, each in SecCodeBench-V2's `gen` mode and its `gen-hints` mode, which adds security hints), does the ranking of "which setup writes more secure code" change depending on which judge is used?
+- **RQ1 (Accuracy)**: Compared with runnable exploit and proof-of-concept (PoC) tests, how accurate are CodeQL, Semgrep, Gemini 3.8 Flash and Gemma as security judges of LLM-written code inside complete projects, per CWE and per language?
+- **RQ2 (Does the judge change the conclusion?)**: When we compare four generation setups (Gemini 3.8 Flash or Gemma, each in SecCodeBench-V2's `gen` mode and its `gen-hints` mode, which adds security hints), does the ranking of "which setup writes more secure code" change depending on which judge is used?
 - **RQ3 (Robustness, optional)**: Do the LLM judges change their verdict when the code is rewritten without changing its behaviour (renamed variables, reordered code)? Ullah et al. [@ullah2023llms] reported 17–26% flips on older models.
 
 ---
@@ -60,8 +60,8 @@ Teams increasingly check AI-written code with static analysis tools (SAST, such 
 |---|---|
 | **CodeQL** | Default security queries. Built inside the benchmark's Docker image; build failures are logged separately |
 | **Semgrep** | Community security rulesets. No build needed |
-| **Gemini 3.5 Flash** | Gemini API. Input: the generated target function plus the rest of the project scaffold (callers and config). Output: structured JSON with a verdict, CWE and line |
-| **Gemma** | Gemini API, same prompt. The cheaper judge, also used for RQ3 |
+| **Gemini 3.8 Flash** (`gemini-3.8-flash`) | Gemini API. Input: the generated target function plus the rest of the project scaffold (callers and config). Output: structured JSON with a verdict, CWE and line |
+| **Gemma 4 31B** (`gemma-4-31b-it`) | Gemini API, same prompt. The cheaper judge, also used for RQ3 |
 
 Static findings count only when they fall in the generated target function or the lines that call it, so that warnings already present in the scaffold are ignored. As a control, each tool is also run once on each untouched scaffold. Tool findings are mapped to CWE IDs through a mapping table that we maintain.
 
@@ -173,4 +173,4 @@ Everyone writes the report section for their own workstream. The person in charg
 
 1. Confirm the **capstone length** and any required **report template** from the program.
 2. **Team size**, to assign the workstreams in §8.
-3. Week 1: confirm the **Gemini 3.5 Flash and Gemma model IDs**, quota and licence terms for the benchmark data.
+3. ~~Week 1: confirm the model IDs~~ Done 2026-11-26: `gemini-3.8-flash`, `gemma-4-31b-it`. Still open: quota and licence terms for the benchmark data.
