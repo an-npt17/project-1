@@ -29,3 +29,6 @@ temp/
 # Third-party benchmark checkouts (pinned in third_party/PINS.md)
 third_party/*/
 third_party/*.tar.gz
+
+# Typst build output
+docs/report/*.pdf
