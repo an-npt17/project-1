@@ -55,3 +55,13 @@ Node.js in `nodejs-verifier`: `v26.13.1`.
      (the release date), which resolves openai 2.21.0, anthropic 0.79.0 and httpx 0.28.1.
 - The key is still passed to the harness on its command line, so it shows in
   `ps` inside the container. That is acceptable on a single-user machine.
+
+## Smoke run (2026-11-26, `gemini-3.8-flash`, 5 cases × gen/gen-hints × 1)
+
+- 8 of 10 samples were labelled end to end, and all 8 passed the functional tests.
+  The other 2 failed with **429: free-tier quota of 20 requests/day/model**.
+- One API call per sample. The fix loop was not triggered. Gemma was registered in
+  the Java verifier but never called.
+- **The harness scores API failures as 0** (`function=false, security=false`). The
+  `secjudge` adapter must treat these as missing, not as labels.
+- After a 429, tenacity retried 16 times and ignored `retryDelay` (about 4 h).

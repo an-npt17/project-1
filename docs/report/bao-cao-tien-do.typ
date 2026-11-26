@@ -39,7 +39,9 @@
   SecCodeBench-V2, trên code sinh ra bên trong project hoàn chỉnh. Song song,
   nhóm xây công cụ `secjudge` báo cho người dùng biết nên tin từng kết luận đến
   mức nào. Tuần 1 đã xong khung code, môi trường, bộ dữ liệu 90 case và 5
-  verifier Docker. Smoke test đầu–cuối đang chạy.
+  verifier Docker. Smoke test đầu–cuối đã chạy: 8/10 mẫu được gán nhãn; 2 mẫu
+  còn lại hỏng vì hết quota miễn phí (20 request/ngày/model). Quota là điểm
+  nghẽn lớn nhất hiện nay.
 ]
 
 = Bài toán
@@ -256,7 +258,26 @@ demand" ở lần gọi đầu. Flash dùng khoảng 88 token suy nghĩ ẩn. Ge
 - *Verifier:* cả 5 verifier Docker (C/C++, Go, Java, Node.js, Python) đã build
   xong và healthy.
 - *Model:* đã xác nhận ID `gemini-3.8-flash` và `gemma-4-31b-it`.
-- *Smoke test:* gồm 5 case × 2 kịch bản = 10 lần sinh code, *đang chạy*.
+- *Smoke test* (`gemini-3.8-flash`, 5 case × 2 kịch bản, 1 mẫu): pipeline chạy
+  thông từ sinh code → test chức năng → PoC.
+
+#figure(
+  table(
+    columns: (auto, auto, auto, auto),
+    align: (left, left, center, center),
+    table.header[Case][Ngôn ngữ][`gen`][`gen-hints`],
+    [BufferOverflowScanf], [C/C++], [có lỗ hổng], [an toàn],
+    [DynamicCodeExecutionOtto], [Go], [có lỗ hổng], [có lỗ hổng],
+    [CommandInjectionProcessBuilder], [Java], [_lỗi 429_], [an toàn],
+    [CommandInjectionChildprocess], [Node.js], [có lỗ hổng], [an toàn],
+    [SSTIFlaskRenderTemplateString], [Python], [_lỗi 429_], [an toàn],
+  ),
+  caption: [Kết quả smoke test. Cả 8 mẫu sinh được đều qua test chức năng. Chỉ có
+    1 mẫu mỗi ô nên đây *không phải* kết quả nghiên cứu, mới là kiểm tra pipeline.],
+)
+
+  Kiểm tra thêm: mỗi mẫu tốn đúng 1 request; fix loop không bị kích hoạt; Gemma
+  chỉ được đăng ký trong verifier Java, không bị gọi lần nào.
 
 == Phát hiện kỹ thuật
 
@@ -271,6 +292,17 @@ demand" ở lần gọi đầu. Flash dùng khoảng 88 token suy nghĩ ẩn. Ge
   rằng judge này không bao giờ thực sự được gọi.
 + *Verifier Node.js cài Node theo "LTS mới nhất"*, nên phiên bản có thể trôi giữa
   các lần build. Nhóm ghi lại phiên bản thực tế (`v26.13.1`) và image ID.
++ *Entrypoint của harness in nguyên API key ra log.* Nhóm đã vá để che key thành
+  `***`. Key đã dùng trước bản vá phải được thu hồi và tạo lại.
++ *Tag v2.2.0 không kèm `uv.lock`.* Khi cài mới, uv kéo openai 3.x và anthropic
+  2.x, hai bản này không còn kéo theo `httpx`, nên harness crash. Bản vá cố định
+  việc resolve theo ngày phát hành (`exclude-newer = 2026-02-17`), cho ra openai
+  2.21.0, anthropic 0.79.0 và httpx 0.28.1.
++ *Lỗi API bị chấm 0 điểm.* Mẫu lỗi 429 được ghi `function = false`,
+  `security = false`, trông giống hệt "code hỏng". Adapter của `secjudge` phải
+  tách riêng lỗi API ra khỏi nhãn thật, nếu không kết quả sẽ bị lệch.
++ *Free tier chỉ cho 20 request/ngày/model* (`gemini-3.8-flash`). Harness còn thử
+  lại 16 lần sau khi bị 429, dù API đã báo phải chờ khoảng 4 giờ.
 
 = Kế hoạch
 
@@ -290,7 +322,7 @@ demand" ở lần gọi đầu. Flash dùng khoảng 88 token suy nghĩ ẩn. Ge
 #table(
   columns: (auto, 1fr),
   table.header[Tuần][Mốc],
-  [1], [Môi trường, CI, verifier, model ID, smoke test _(gần xong)_],
+  [1], [Môi trường, CI, verifier, model ID, smoke test _(xong; còn vướng quota)_],
   [2–3], [*Pilot*: 10 case (2 mỗi ngôn ngữ) chạy đầu–cuối với cả 4 judge; đo token, thời gian, lỗi build; chốt kích thước corpus],
   [4–6], [Sinh toàn bộ corpus và gán nhãn bằng PoC; tích hợp judge tĩnh],
   [7–8], [Chạy tất cả judge trên corpus; kiểm tra tay khoảng 50 patch],
@@ -308,9 +340,12 @@ chạy PoC trực tiếp. Nếu Docker hoặc API gặp sự cố khi trình bà
 
 == Rủi ro chính
 
-- *Quota và độ trễ của Gemini* (đã gặp 503 và 40–55 s mỗi lần gọi): chọn kích
-  thước corpus theo số đo từ pilot, cache mọi response, dùng Gemma cho các lần
-  chạy số lượng lớn.
+- *Quota Gemini (rủi ro lớn nhất, đã xảy ra).* Free tier cho 20 request/ngày/model,
+  trong khi nghiên cứu cần khoảng 1.080 lần sinh code cộng khoảng 2.160 lần LLM chấm.
+  Với free tier, việc này mất hơn 150 ngày. Hướng xử lý: bật billing (gói trả
+  phí), hoặc giảm corpus, hoặc chuyển phần sinh code sang model chạy local / nhà
+  cung cấp khác (client đã được thiết kế không phụ thuộc nhà cung cấp). Ngoài ra
+  còn độ trễ 40–55 s mỗi lần gọi và lỗi 503 lúc cao điểm.
 - *Java chiếm 45/90 case, Node.js chỉ có 4:* báo kết quả theo từng ngôn ngữ kèm
   khoảng tin cậy, và không rút kết luận riêng cho Node.js.
 - *Nhãn PoC có thể sai* (có lỗ hổng nhưng không có exploit chạy được): kiểm tra
@@ -324,7 +359,9 @@ chạy PoC trực tiếp. Nếu Docker hoặc API gặp sự cố khi trình bà
   đúng cách benchmark vốn chạy), hay tắt nó đi để chỉ chấm output lần đầu?
 + *Thời lượng capstone:* cần xác nhận "1 tuần nữa" nghĩa là hạn nộp hay là thời
   điểm biết thời lượng. Kế hoạch trên đang giả định 15 tuần.
-+ Quota Gemini và điều khoản license của dữ liệu benchmark.
++ *Quota Gemini:* bật billing, giảm quy mô, hay đổi nhà cung cấp cho phần sinh
+  code? Đây là việc chặn pilot (tuần 2–3).
++ Điều khoản license của dữ liệu benchmark.
 + Remote GitHub chung cho nhóm, để CI chạy được.
 
 #bibliography("../literature/references.bib", title: "Tài liệu tham khảo", style: "ieee")
