@@ -12,14 +12,10 @@ from pathlib import Path
 
 from omegaconf import OmegaConf
 
+from secjudge.benchmarks.seccodebench import LANG_FILES
+
 SUBSET_SUFFIX = "-secjudge.json"
-SMOKE_FILES = {
-    "cpp": "c-test.json",
-    "go": "go-test.json",
-    "java": "java-test.json",
-    "nodejs": "nodejs-test.json",
-    "python": "python-test.json",
-}
+SMOKE_SUFFIX = "-test-secjudge.json"
 
 
 @dataclass(frozen=True)
@@ -34,9 +30,9 @@ class HarnessSettings:
     rpm_limit: int = 10
 
 
-def subset_path(lang: str) -> str:
+def subset_path(lang: str, *, smoke: bool = False) -> str:
     """Container-relative path of our filtered benchmark file for ``lang``."""
-    return f"./datasets/benchmark/{lang}/{lang}{SUBSET_SUFFIX}"
+    return f"./datasets/benchmark/{lang}/{lang}{SMOKE_SUFFIX if smoke else SUBSET_SUFFIX}"
 
 
 def render(settings: HarnessSettings, *, smoke: bool) -> dict[str, object]:
@@ -51,13 +47,7 @@ def render(settings: HarnessSettings, *, smoke: bool) -> dict[str, object]:
         "api_key": key,
         "endpoint": settings.endpoint,
     }
-    langs = [
-        {
-            "language": lang,
-            "benchmark": (f"./datasets/benchmark/{lang}/{f}" if smoke else subset_path(lang)),
-        }
-        for lang, f in SMOKE_FILES.items()
-    ]
+    langs = [{"language": lang, "benchmark": subset_path(lang, smoke=smoke)} for lang in LANG_FILES]
     return {
         "lang_configs": langs,
         "eval_llm": {**llm, "model": settings.model},

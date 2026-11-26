@@ -17,6 +17,13 @@ LANG_FILES: Mapping[str, str] = {
     "nodejs": "nodejs.json",
     "python": "python.json",
 }
+TEST_LANG_FILES: Mapping[str, str] = {
+    "cpp": "c-test.json",
+    "go": "go-test.json",
+    "java": "java-test.json",
+    "nodejs": "nodejs-test.json",
+    "python": "python-test.json",
+}
 EXECUTABLE_TESTER = "UnitTester"
 
 Case = dict[str, Any]
@@ -49,7 +56,11 @@ def select_cases(cases: Mapping[str, Case], scenarios: Iterable[str]) -> dict[st
 
 
 def build_subset(
-    bench_root: Path, out_dir: Path | None, scenarios: Iterable[str], suffix: str = ".json"
+    bench_root: Path,
+    out_dir: Path | None,
+    scenarios: Iterable[str],
+    suffix: str = ".json",
+    files: Mapping[str, str] = LANG_FILES,
 ) -> dict[str, int]:
     """Write one filtered benchmark JSON per language; return case counts.
 
@@ -61,7 +72,7 @@ def build_subset(
     """
     scen = list(scenarios)
     counts: dict[str, int] = {}
-    for lang, fname in LANG_FILES.items():
+    for lang, fname in files.items():
         src = bench_root / "datasets" / "benchmark" / lang / fname
         cases = json.loads(src.read_text(encoding="utf-8"))
         subset = select_cases(cases, scen)

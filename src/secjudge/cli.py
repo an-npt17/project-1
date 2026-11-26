@@ -16,12 +16,13 @@ from omegaconf import OmegaConf
 
 from secjudge import __version__
 from secjudge.benchmarks.harness_config import (
+    SMOKE_SUFFIX,
     SUBSET_SUFFIX,
     HarnessSettings,
     render,
     write_config,
 )
-from secjudge.benchmarks.seccodebench import build_subset
+from secjudge.benchmarks.seccodebench import TEST_LANG_FILES, build_subset
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +76,11 @@ def _cmd_prepare(args: argparse.Namespace) -> int:
     """Write the filtered benchmark files and the harness config.yaml."""
     cfg = OmegaConf.load(args.config)
     root = Path(str(cfg.benchmark.root))
-    counts = build_subset(root, None, list(cfg.benchmark.scenarios), suffix=SUBSET_SUFFIX)
+    scenarios = list(cfg.benchmark.scenarios)
+    if args.smoke:
+        counts = build_subset(root, None, scenarios, suffix=SMOKE_SUFFIX, files=TEST_LANG_FILES)
+    else:
+        counts = build_subset(root, None, scenarios, suffix=SUBSET_SUFFIX)
     sys.stdout.write(f"subset: {counts} total={sum(counts.values())}\n")
     models = OmegaConf.load(args.models)
     settings = HarnessSettings(

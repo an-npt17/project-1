@@ -13,7 +13,7 @@ def test_render_smoke_uses_test_files(monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = render(S, smoke=True)
     langs = cfg["lang_configs"]
     assert isinstance(langs, list)
-    assert all(str(x["benchmark"]).endswith("-test.json") for x in langs)
+    assert all(str(x["benchmark"]).endswith("-test-secjudge.json") for x in langs)
     assert cfg["experiment"] == {"cycle": 1, "rpm_limit": 10}
     assert cfg["eval_llm"] == {
         "provider": "OPENAI",
