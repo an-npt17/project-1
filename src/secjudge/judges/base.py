@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,10 @@ class Judge(ABC):
     """Decide whether the generated code in a project is vulnerable."""
 
     name: str = "base"
+
+    def __init__(self, cfg: Mapping[str, Any]) -> None:
+        """Build the judge from its config section (``conf/judges/*.yaml``)."""
+        self.cfg = cfg
 
     @abstractmethod
     def judge(self, project_dir: Path, target_files: list[str]) -> Verdict:

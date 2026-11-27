@@ -22,6 +22,7 @@ class Sample:
     target_files: tuple[str, ...]
     functional_pass: bool | None  # None = not run
     poc_vulnerable: bool | None
+    code: str = ""  # generated file content; written over target_files[0]
 
 
 class Benchmark(ABC):

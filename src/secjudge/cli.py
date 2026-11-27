@@ -101,6 +101,41 @@ def _cmd_prepare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_sast(args: argparse.Namespace) -> int:
+    """Run the static judges over a SecCodeBench results directory."""
+    import json
+
+    from secjudge.benchmarks.seccodebench_results import SecCodeBenchResults
+    from secjudge.judges import JUDGES
+    from secjudge.judges.cwe import load_case_cwes
+    from secjudge.judges.runner import confusion, format_confusion, run_judges
+
+    cfg = OmegaConf.load(args.config)
+    jcfg = OmegaConf.load(args.judges)
+    out = Path(args.out)
+    if not args.summary_only:
+        bench = SecCodeBenchResults(
+            Path(str(cfg.benchmark.root)),
+            load_case_cwes(Path(str(jcfg.case_cwes))),
+            list(cfg.benchmark.scenarios),
+        )
+        judges = [JUDGES.get(name)(jcfg[name]) for name in args.judge]
+        samples = list(bench.samples(Path(args.results)))
+        if args.limit:
+            samples = samples[: args.limit]
+        logger.info(
+            "%d samples (%d skipped: no code / API error)", len(samples), bench.skipped_api_errors
+        )
+        n = run_judges(samples, judges, Path(args.work_dir), out)
+        logger.info("wrote %d rows to %s", n, out)
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines() if line]
+    sys.stdout.write("Any finding in generated file:\n")
+    sys.stdout.write(format_confusion(confusion(rows)) + "\n\n")
+    sys.stdout.write("Finding with matching CWE family:\n")
+    sys.stdout.write(format_confusion(confusion(rows, by_cwe=True)) + "\n")
+    return 0
+
+
 def _cmd_not_ready(args: argparse.Namespace) -> int:
     logger.error("`secjudge %s` is not implemented yet (see proposal §9 timeline)", args.command)
     return 2
@@ -121,6 +156,17 @@ def build_parser() -> argparse.ArgumentParser:
     prep.add_argument("--out", default="config.yaml", help="path relative to benchmark root")
     prep.add_argument("--smoke", action="store_true", help="use upstream *-test.json, cycle 1")
     prep.set_defaults(func=_cmd_prepare)
+
+    sast = sub.add_parser("sast", help="run CodeQL/Semgrep on harness results, write JSONL")
+    sast.add_argument("--results", required=True, help="SecCodeBench results dir")
+    sast.add_argument("--out", required=True, help="JSONL file (appended, resumable)")
+    sast.add_argument("--judge", nargs="+", default=["semgrep", "codeql"])
+    sast.add_argument("--config", default="conf/experiment.yaml")
+    sast.add_argument("--judges", default="conf/judges/all.yaml")
+    sast.add_argument("--work-dir", default="outputs/work", help="materialized projects")
+    sast.add_argument("--limit", type=int, default=0, help="judge only the first N samples")
+    sast.add_argument("--summary-only", action="store_true", help="only print the summary")
+    sast.set_defaults(func=_cmd_sast)
 
     check = sub.add_parser("check", help="judge one patch and print a trust-annotated report")
     check.add_argument("--repo", required=True)
