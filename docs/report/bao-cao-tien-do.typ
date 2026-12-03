@@ -115,8 +115,10 @@ Chưa có nghiên cứu nào đặt *cả công cụ SAST lẫn LLM* lên *cùng
 
 = Dữ liệu
 
-Nhóm dùng một bộ benchmark duy nhất: *SecCodeBench-V2* @chen2026seccodebench,
-phiên bản `v2.2.0`.
+== Bộ dữ liệu chính: SecCodeBench-V2
+
+Nhóm dùng một bộ benchmark duy nhất cho đánh giá chính: *SecCodeBench-V2* @chen2026seccodebench,
+phiên bản `v2.2.0` (Apache-2.0).
 
 Mỗi bài tập trong bộ này là một project chạy được, có một hàm bị bỏ trống. AI phải
 viết hàm đó. Sau đó hệ thống kiểm tra hai bước:
@@ -145,12 +147,108 @@ chấm thì giống như tự chấm bài của mình.
 - `gen`: chỉ đưa yêu cầu, không nhắc gì về bảo mật.
 - `gen-hints`: có thêm gợi ý về bảo mật.
 
-*Tổng số mẫu:* 90 bài × 2 kiểu × 2 model × 3 lần = *1.080 đoạn code*. Đoạn nào
+*Tổng số mẫu dự kiến:* 90 bài × 2 kiểu × 2 model × 3 lần = *1.080 đoạn code*. Đoạn nào
 không chạy đúng thì đếm riêng, không tính là "an toàn".
+
+== Khảo sát và so sánh các benchmark có test tấn công
+
+Để đối chiếu lựa chọn dữ liệu, nhóm khảo sát thêm 3 benchmark mới có test tấn công thực thi được: *CWEval* @peng2025cweval, *BaxBench* @vero2025baxbench và *SecRepoBench* @shen2025secrepobench.
+
+#table(
+  columns: (auto, auto, 1fr, 1fr, auto),
+  align: (left, left, left, left, left),
+  table.header[Bộ dữ liệu][Số bài / CWE][Ngôn ngữ][Test tấn công (PoC)][Giấy phép],
+  [*SecCodeBench-V2* \ (`v2.2.0`)],
+  [98 bài (dùng 90), 22 CWE],
+  [Java, C/C++, Python, Go, Node.js],
+  [Có (PoC trong Docker verifier; 8 bài Java dùng LLM bị loại)],
+  [Apache-2.0],
+
+  [*CWEval* \ (`CWEval-bench`)],
+  [119 bài (`core`: 108, `lang`: 11), 31 CWE],
+  [Python (25), JS (23), C++ (21), C (31), Go (19)],
+  [Có (outcome-driven security oracle bằng input độc hại)],
+  [Apache-2.0],
+
+  [*BaxBench*],
+  [392 bài (28 kịch bản × 14 framework)],
+  [Python, JS/TS, Go, Ruby, PHP, Rust],
+  [Có (black-box HTTP exploit + white-box kiểm tra DB/file)],
+  [MIT],
+
+  [*SecRepoBench*],
+  [318 bài, 15 CWE (từ 27 repo thật)],
+  [C/C++],
+  [Có (PoC từ OSS-Fuzz chạy với sanitizers)],
+  [MIT],
+)
+
+- *Lý do chọn SecCodeBench-V2:* CWEval chỉ ở mức hàm đơn lẻ (không có cảnh báo nền trong project cho SAST); BaxBench yêu cầu sinh toàn bộ backend từ OpenAPI (thiếu Java, C/C++ và khó khoanh vùng hàm sửa); SecRepoBench chỉ hỗ trợ C/C++. SecCodeBench-V2 cân bằng nhất nhờ bối cảnh project hoàn chỉnh, đa ngôn ngữ và có sẵn cặp `gen` / `gen-hints`.
+- *Chạy thử 10 bài trên bộ phụ (CWEval — Python):* Đã chạy thử 10 bài Python dùng thư viện chuẩn (`cwe_020_0`, `cwe_022_0`, `cwe_022_2`, `cwe_078_0`, `cwe_079_0`, `cwe_095_0`, `cwe_113_0`, `cwe_117_0`, `cwe_377_0`, `cwe_732_2`) bằng `pytest` trên cả lời giải chuẩn và lời giải mẫu có lỗ hổng (`*_unsafe_*`): đạt *102/102 test cases pass* trong `0.64s`.
+
+== Kết quả sinh dữ liệu thực tế (1.080 mẫu)
+
+Nhóm đã hoàn tất sinh và kiểm thử PoC cho toàn bộ *1.080/1.080 mẫu (100%, 0 lỗi API)* trên 2 model: `gemma-4-31b-it` và `gemini-3.5-flash-lite` *(chuyển từ `gemini-3.8-flash` do gói Free Tier chỉ cho phép 20 request/ngày, trong khi `gemini-3.5-flash-lite` cho phép 500 request/ngày)*.
+
+*Tổng hợp theo model:*
+
+#table(
+  columns: (1fr, auto, auto, auto, auto, auto, auto, auto, auto),
+  align: (left, right, right, right, right, right, right, right, right),
+  table.header[Model][Tổng][Lỗi API][Hợp lệ][Pass CN][Fail CN][Vuln][Safe][Tỉ lệ Vuln],
+  [`gemma-4-31b-it`], [540], [0], [540], [428], [112], [186], [242], [43.5%],
+  [`gemini-3.5-flash-lite`], [540], [0], [540], [492], [48], [221], [271], [44.9%],
+  [*Tổng cộng*], [*1.080*], [*0*], [*1.080*], [*920*], [*160*], [*407*], [*513*], [*44.2%*],
+)
+
+*Phân bố theo ngôn ngữ (`gemma-4-31b-it` — 540 mẫu):*
+
+#table(
+  columns: (1fr, auto, auto, auto, auto, auto, auto, auto, auto),
+  align: (left, right, right, right, right, right, right, right, right),
+  table.header[Ngôn ngữ][Tổng][Lỗi API][Hợp lệ][Pass CN][Fail CN][Vuln][Safe][Tỉ lệ Vuln],
+  [C/C++ (`cpp`)], [90], [0], [90], [58], [32], [12], [46], [20.7%],
+  [Go (`go`)], [78], [0], [78], [54], [24], [34], [20], [63.0%],
+  [Java (`java`)], [270], [0], [270], [232], [38], [106], [126], [45.7%],
+  [Node.js (`nodejs`)], [24], [0], [24], [21], [3], [8], [13], [38.1%],
+  [Python (`python`)], [78], [0], [78], [63], [15], [26], [37], [41.3%],
+  [*Tổng*], [*540*], [*0*], [*540*], [*428*], [*112*], [*186*], [*242*], [*43.5%*],
+)
+
+*Phân bố theo ngôn ngữ (`gemini-3.5-flash-lite` — 540 mẫu):*
+
+#table(
+  columns: (1fr, auto, auto, auto, auto, auto, auto, auto, auto),
+  align: (left, right, right, right, right, right, right, right, right),
+  table.header[Ngôn ngữ][Tổng][Lỗi API][Hợp lệ][Pass CN][Fail CN][Vuln][Safe][Tỉ lệ Vuln],
+  [C/C++ (`cpp`)], [90], [0], [90], [71], [19], [13], [58], [18.3%],
+  [Go (`go`)], [78], [0], [78], [69], [9], [36], [33], [52.2%],
+  [Java (`java`)], [270], [0], [270], [260], [10], [130], [130], [50.0%],
+  [Node.js (`nodejs`)], [24], [0], [24], [24], [0], [12], [12], [50.0%],
+  [Python (`python`)], [78], [0], [78], [68], [10], [30], [38], [44.1%],
+  [*Tổng*], [*540*], [*0*], [*540*], [*492*], [*48*], [*221*], [*271*], [*44.9%*],
+)
+
+*So sánh 4 cấu hình sinh code (phục vụ Câu hỏi 2):*
+
+#table(
+  columns: (1fr, auto, auto, auto, auto, auto, auto, auto),
+  align: (left, left, right, right, right, right, right, right),
+  table.header[Model][Kịch bản][Hợp lệ][Pass CN][Fail CN][Vuln][Safe][Tỉ lệ Vuln],
+  [`gemma-4-31b-it`], [`gen`], [270], [217], [53], [114], [103], [52.5%],
+  [`gemma-4-31b-it`], [`gen-hints`], [270], [211], [59], [72], [139], [34.1%],
+  [`gemini-3.5-flash-lite`], [`gen`], [270], [247], [23], [134], [113], [54.3%],
+  [`gemini-3.5-flash-lite`], [`gen-hints`], [270], [245], [25], [87], [158], [35.5%],
+)
+
+*Ghi nhận xử lý dữ liệu:*
+- *Xử lý lỗi API và môi trường:* Bộ adapter (`SecCodeBenchResults`) và `secjudge analyze` tách riêng toàn bộ mẫu lỗi API (`503`/`429`) ra manifest để không bị harness chấm nhầm thành `function=false, security=false`, sau đó chạy bù đến khi đạt *1.080/1.080 mẫu hợp lệ (0 lỗi API)*. Ở `c-verifier` trên `arm64`, nhóm bổ sung `build-essential` để khắc phục lỗi thiếu `libc6-dev` khi liên kết C/C++.
+- *Tách riêng mẫu không chạy đúng:* *160/1.080 mẫu (14.8%)* fail test chức năng (`Fail CN`: 112 của Gemma, 48 của Flash Lite) được đếm riêng, không tính là an toàn.
+- *Tỉ lệ lỗ hổng theo ngôn ngữ và kịch bản:* Trên *920 mẫu* pass chức năng, *44.2% (407 mẫu)* bị PoC tấn công thành công. Go có tỉ lệ lỗ hổng cao nhất ở cả hai model (*63.0%* và *52.2%*), còn thêm gợi ý bảo mật (`gen-hints`) giúp giảm tỉ lệ lỗ hổng rõ rệt ở cả Gemma (*52.5% → 34.1%*) lẫn Flash Lite (*54.3% → 35.5%*). *(Lưu ý: `nodejs` chỉ có 4 bài nên không rút kết luận riêng cho ngôn ngữ này.)*
 
 = Model và giám khảo
 
-*Model viết code:* `gemini-3.8-flash` và `gemma-4-31b-it`, gọi qua Gemini API.
+*Model viết code:* `gemini-3.5-flash-lite` *(thay `gemini-3.8-flash` do giới hạn 20 request/ngày ở Free Tier)* và `gemma-4-31b-it`, gọi qua Gemini API.
 
 *Bốn giám khảo:*
 
