@@ -89,6 +89,7 @@ def _cmd_prepare(args: argparse.Namespace) -> int:
         endpoint=str(models.base_url),
         api_key_env=str(models.api_key_env),
         cycle=int(cfg.benchmark.cycle),
+        rpm_limit=int(args.rpm_limit),
     )
     try:
         harness_cfg = render(settings, smoke=args.smoke)
@@ -263,6 +264,83 @@ def _run_poc(args: argparse.Namespace, project: Path) -> int:
     return 0
 
 
+_ANALYZE_VIEWS: dict[str, tuple[str, ...]] = {
+    "overall": ("judge",),
+    "language": ("judge", "language"),
+    "cwe_family": ("judge", "cwe_family"),
+    "cwe": ("judge", "cwe"),
+    "setup": ("judge", "model", "scenario"),
+}
+
+
+def _cmd_analyze(args: argparse.Namespace) -> int:
+    """Summarize corpus (API errors, PoC labels) and judge precision/recall/F1."""
+    from secjudge.analysis import (
+        format_corpus_table,
+        format_metrics_table,
+        load_judgement_rows,
+        summarize_corpus,
+        summarize_judges,
+        write_api_error_manifest,
+        write_metrics_csv,
+    )
+    from secjudge.benchmarks.seccodebench_results import SecCodeBenchResults
+    from secjudge.judges.cwe import load_case_cwes
+
+    if not args.results and not args.judgements:
+        logger.error("provide at least one of --results or --judgements")
+        return 2
+
+    cfg = OmegaConf.load(args.config)
+    if args.results:
+        jcfg = OmegaConf.load(args.judges)
+        bench = SecCodeBenchResults(
+            Path(str(cfg.benchmark.root)),
+            load_case_cwes(Path(str(jcfg.case_cwes))),
+            list(cfg.benchmark.scenarios),
+        )
+        valid, api_errors = bench.scan(Path(args.results))
+        sys.stdout.write("Corpus by language:\n")
+        sys.stdout.write(
+            format_corpus_table(summarize_corpus(valid, api_errors, ("language",)), ("language",))
+            + "\n\n"
+        )
+        sys.stdout.write("Corpus by setup (model, scenario):\n")
+        sys.stdout.write(
+            format_corpus_table(
+                summarize_corpus(valid, api_errors, ("model", "scenario")), ("model", "scenario")
+            )
+            + "\n\n"
+        )
+        if args.api_errors_out:
+            n_err = write_api_error_manifest(api_errors, Path(args.api_errors_out))
+            logger.info("wrote %d API-error entries to %s", n_err, args.api_errors_out)
+
+    if args.judgements:
+        rows = load_judgement_rows([Path(p) for p in args.judgements])
+        views = list(_ANALYZE_VIEWS) if "all" in args.by else list(dict.fromkeys(args.by))
+        modes: list[tuple[str, str, bool]] = []
+        if args.mode in ("any", "both"):
+            modes.append(("any", "Any finding in generated file", False))
+        if args.mode in ("cwe", "both"):
+            modes.append(("cwe", "Finding with matching CWE family", True))
+        seed = int(getattr(cfg, "seed", 42))
+        show_ci = args.bootstrap > 0
+        csv_dir = Path(args.csv_dir) if args.csv_dir else None
+
+        for mode_slug, mode_title, by_cwe in modes:
+            for view in views:
+                cols = _ANALYZE_VIEWS[view]
+                summaries = summarize_judges(
+                    rows, group_by=cols, by_cwe=by_cwe, n_boot=args.bootstrap, seed=seed
+                )
+                sys.stdout.write(f"=== {mode_title} — by {view} ===\n")
+                sys.stdout.write(format_metrics_table(summaries, cols, show_ci=show_ci) + "\n\n")
+                if csv_dir is not None:
+                    write_metrics_csv(summaries, cols, csv_dir / f"{mode_slug}__{view}.csv")
+    return 0
+
+
 def _cmd_not_ready(args: argparse.Namespace) -> int:
     logger.error("`secjudge %s` is not implemented yet (see proposal §9 timeline)", args.command)
     return 2
@@ -281,6 +359,7 @@ def build_parser() -> argparse.ArgumentParser:
     prep.add_argument("--models", default="conf/models/gemini.yaml")
     prep.add_argument("--model", default="flash", help="key under models: in --models")
     prep.add_argument("--out", default="config.yaml", help="path relative to benchmark root")
+    prep.add_argument("--rpm-limit", type=int, default=10, help="requests per minute limit")
     prep.add_argument("--smoke", action="store_true", help="use upstream *-test.json, cycle 1")
     prep.set_defaults(func=_cmd_prepare)
 
@@ -323,6 +402,32 @@ def build_parser() -> argparse.ArgumentParser:
     lab.add_argument("--config", default="conf/experiment.yaml")
     lab.add_argument("--judges", default="conf/judges/all.yaml")
     lab.set_defaults(func=_cmd_label_refs)
+    analyze = sub.add_parser(
+        "analyze", help="compute precision/recall/F1, per-language stats and API-error breakdown"
+    )
+    analyze.add_argument("--results", help="SecCodeBench results dir for corpus/API-error stats")
+    analyze.add_argument("--api-errors-out", help="optional JSONL path for separated API errors")
+    analyze.add_argument(
+        "--judgements", nargs="+", help="one or more judge JSONL files (SAST and/or LLM)"
+    )
+    analyze.add_argument(
+        "--by",
+        nargs="+",
+        default=["all"],
+        choices=[*_ANALYZE_VIEWS, "all"],
+        help="dimensions to group metrics by",
+    )
+    analyze.add_argument(
+        "--mode",
+        default="both",
+        choices=["any", "cwe", "both"],
+        help="count any finding, CWE-family match, or both",
+    )
+    analyze.add_argument("--bootstrap", type=int, default=0, help="bootstrap resamples for 95%% CI")
+    analyze.add_argument("--csv-dir", help="optional directory to write CSV metric tables")
+    analyze.add_argument("--config", default="conf/experiment.yaml")
+    analyze.add_argument("--judges", default="conf/judges/all.yaml")
+    analyze.set_defaults(func=_cmd_analyze)
 
     check = sub.add_parser("check", help="judge one patch and print a trust-annotated report")
     check.add_argument("--repo", required=True, help="repository the patch applies to")

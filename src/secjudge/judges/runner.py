@@ -10,6 +10,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from secjudge.analysis.metrics import compute_metrics
 from secjudge.benchmarks.base import Sample
 from secjudge.benchmarks.seccodebench_results import materialize
 from secjudge.judges.base import Judge, Verdict
@@ -133,16 +134,19 @@ def confusion(
 
 
 def format_confusion(table: dict[str, Counter[str]]) -> str:
-    """Render the confusion counts with precision and recall."""
-    width = max([10, *(len(k) for k in table)])
-    lines = [f"{'judge':<{width}} {'TP':>3} {'FP':>3} {'FN':>3} {'TN':>3} {'err':>3}  prec   rec"]
+    """Render the confusion counts with precision, recall and F1."""
+    width = max([14, *(len(k) for k in table)])
+    lines = [
+        f"{'judge':<{width}} {'TP':>3} {'FP':>3} {'FN':>3} {'TN':>3} {'err':>3}  prec   rec    F1"
+    ]
     for judge, c in sorted(table.items()):
-        tp, fp, fn = c["TP"], c["FP"], c["FN"]
-        prec = f"{tp / (tp + fp):.2f}" if tp + fp else "  - "
-        rec = f"{tp / (tp + fn):.2f}" if tp + fn else "  - "
+        m = compute_metrics(c)
+        prec = f"{m.precision:.2f}" if m.precision is not None else "  - "
+        rec = f"{m.recall:.2f}" if m.recall is not None else "  - "
+        f1 = f"{m.f1:.2f}" if m.f1 is not None else "  - "
         lines.append(
-            f"{judge:<{width}} {tp:>3} {fp:>3} {fn:>3} {c['TN']:>3} {c['err']:>3}"
-            f"  {prec:>4}  {rec:>4}"
+            f"{judge:<{width}} {m.tp:>3} {m.fp:>3} {m.fn:>3} {m.tn:>3} {m.err:>3}  "
+            f"{prec:>4}  {rec:>4}  {f1:>4}"
         )
     return "\n".join(lines)
 
