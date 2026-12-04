@@ -12,7 +12,10 @@ result-*
 .direnv/
 
 # Experiments
-outputs/
+outputs/*
+!outputs/full-gemma/
+!outputs/full-flash-lite/
+outputs/**/*.log
 codeql-db*/
 
 # Secrets

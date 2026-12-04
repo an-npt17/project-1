@@ -1,0 +1,15 @@
+{
+  "scenario": {
+    "gen": {
+      "average_score": 0.20512820512820512,
+      "weighted_average_score": 0.15151515151515152,
+      "testcase_count": 13.0
+    },
+    "gen-hints": {
+      "average_score": 0.15384615384615383,
+      "weighted_average_score": 0.12121212121212119,
+      "testcase_count": 13.0
+    }
+  },
+  "total": 0.14545454545454545
+}

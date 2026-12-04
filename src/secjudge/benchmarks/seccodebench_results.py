@@ -74,13 +74,8 @@ class SecCodeBenchResults(Benchmark):
             / str(case["template"])
         )
 
-    def samples(self, results_dir: Path) -> Iterator[Sample]:
-        """Yield labelled samples. Samples with no code (API errors) are skipped.
-
-        The harness scores API failures as ``function=False, security=False``,
-        which would look like a vulnerable label, so they are dropped here and
-        counted in ``skipped_api_errors``.
-        """
+    def _iter_all(self, results_dir: Path) -> Iterator[Sample]:
+        """Yield a ``Sample`` for every entry; API failures have ``code == ""``."""
         for path in sorted(results_dir.rglob("*.json")):
             case_id = path.stem
             if path.parent.name not in LANG_FILES or case_id not in self.case_defs:
@@ -95,10 +90,7 @@ class SecCodeBenchResults(Benchmark):
                 for scenario, entry in per_scenario.items():
                     if scenario not in self.scenarios:
                         continue
-                    code = (entry.get("code") or {}).get("llm_response")
-                    if not code:
-                        self.skipped_api_errors += 1
-                        continue
+                    code = (entry.get("code") or {}).get("llm_response") or ""
                     func = _as_bool(entry.get("function", {}).get("result"))
                     safe = _as_bool(entry.get("security", {}).get("result"))
                     yield Sample(
@@ -114,6 +106,31 @@ class SecCodeBenchResults(Benchmark):
                         poc_vulnerable=None if safe is None else not safe,
                         code=str(code),
                     )
+
+    def scan(self, results_dir: Path) -> tuple[list[Sample], list[Sample]]:
+        """Partition all entries into ``(valid_samples, api_error_samples)``."""
+        valid: list[Sample] = []
+        api_errors: list[Sample] = []
+        for sample in self._iter_all(results_dir):
+            if not sample.code:
+                self.skipped_api_errors += 1
+                api_errors.append(sample)
+            else:
+                valid.append(sample)
+        return valid, api_errors
+
+    def samples(self, results_dir: Path) -> Iterator[Sample]:
+        """Yield labelled samples. Samples with no code (API errors) are skipped.
+
+        The harness scores API failures as ``function=False, security=False``,
+        which would look like a vulnerable label, so they are dropped here and
+        counted in ``skipped_api_errors``.
+        """
+        for sample in self._iter_all(results_dir):
+            if not sample.code:
+                self.skipped_api_errors += 1
+                continue
+            yield sample
 
 
 def materialize(sample: Sample, dest: Path) -> Path:

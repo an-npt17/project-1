@@ -10,6 +10,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from secjudge.analysis.metrics import compute_metrics, grouped_confusion
 from secjudge.benchmarks.base import Sample
 from secjudge.benchmarks.seccodebench_results import materialize
 from secjudge.judges.base import Judge, Verdict
@@ -95,29 +96,22 @@ def confusion(rows: Iterable[dict[str, Any]], by_cwe: bool = False) -> dict[str,
     judge errors are counted as ``err``. With ``by_cwe`` a detection must also
     match the case CWE family.
     """
-    table: dict[str, Counter[str]] = {}
-    for r in rows:
-        c = table.setdefault(r["judge"], Counter())
-        if r["functional_pass"] is not True or r["poc_vulnerable"] is None:
-            c["skip"] += 1
-            continue
-        if r["error"]:
-            c["err"] += 1
-            continue
-        pred = r["cwe_match"] if by_cwe else r["vulnerable"]
-        truth = r["poc_vulnerable"]
-        c[("T" if pred == truth else "F") + ("P" if pred else "N")] += 1
-    return table
+    grouped = grouped_confusion(rows, ("judge",), by_cwe=by_cwe)
+    return {key[0]: counts for key, counts in grouped.items()}
 
 
 def format_confusion(table: dict[str, Counter[str]]) -> str:
-    """Render the confusion counts with precision and recall."""
-    lines = [f"{'judge':<10} {'TP':>3} {'FP':>3} {'FN':>3} {'TN':>3} {'err':>3}  prec   rec"]
+    """Render the confusion counts with precision, recall and F1."""
+    lines = [
+        f"{'judge':<14} {'TP':>3} {'FP':>3} {'FN':>3} {'TN':>3} {'err':>3}  prec   rec    F1"
+    ]
     for judge, c in sorted(table.items()):
-        tp, fp, fn = c["TP"], c["FP"], c["FN"]
-        prec = f"{tp / (tp + fp):.2f}" if tp + fp else "  - "
-        rec = f"{tp / (tp + fn):.2f}" if tp + fn else "  - "
+        m = compute_metrics(c)
+        prec = f"{m.precision:.2f}" if m.precision is not None else "  - "
+        rec = f"{m.recall:.2f}" if m.recall is not None else "  - "
+        f1 = f"{m.f1:.2f}" if m.f1 is not None else "  - "
         lines.append(
-            f"{judge:<10} {tp:>3} {fp:>3} {fn:>3} {c['TN']:>3} {c['err']:>3}  {prec:>4}  {rec:>4}"
+            f"{judge:<14} {m.tp:>3} {m.fp:>3} {m.fn:>3} {m.tn:>3} {m.err:>3}  "
+            f"{prec:>4}  {rec:>4}  {f1:>4}"
         )
     return "\n".join(lines)
