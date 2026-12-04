@@ -1,8 +1,0 @@
-provider: gemini
-# OpenAI-compatible endpoint, so SecCodeBench's client can call it unchanged.
-base_url: https://generativelanguage.googleapis.com/v1beta/openai/
-api_key_env: GEMINI_API_KEY
-models:
-  flash: gemini-3.8-flash
-  gemma: gemma-4-31b-it
-temperature: 0.0
