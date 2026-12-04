@@ -16,7 +16,7 @@ class Sample:
     language: str
     cwe: str
     model: str
-    scenario: str  # "gen" or "gen-hints"
+    scenario: str
     sample_idx: int
     project_dir: Path
     target_files: tuple[str, ...]

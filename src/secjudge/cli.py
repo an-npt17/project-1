@@ -102,37 +102,164 @@ def _cmd_prepare(args: argparse.Namespace) -> int:
 
 
 def _cmd_sast(args: argparse.Namespace) -> int:
-    """Run the static judges over a SecCodeBench results directory."""
+    """Run the static judges over SecCodeBench results (or the references)."""
     import json
 
+    from secjudge.judges.runner import GROUPS, case_table, confusion, format_confusion
+
+    out = Path(args.out)
+    if not args.summary_only:
+        n = _run_sast(args, out)
+        if n < 0:
+            return 1
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines() if line]
+    if Path(args.labels).exists():
+        from secjudge.benchmarks.seccodebench_refs import apply_labels
+
+        rows = apply_labels(rows, json.loads(Path(args.labels).read_text(encoding="utf-8")))
+    if args.by == "case":
+        sys.stdout.write(case_table(rows) + "\n")
+        return 0
+    group = args.by if args.by in GROUPS else None
+    sys.stdout.write("Any finding in generated file:\n")
+    sys.stdout.write(format_confusion(confusion(rows, group_by=group)) + "\n\n")
+    sys.stdout.write("Finding with matching CWE family:\n")
+    sys.stdout.write(format_confusion(confusion(rows, by_cwe=True, group_by=group)) + "\n")
+    return 0
+
+
+def _run_sast(args: argparse.Namespace, out: Path) -> int:
+    """Judge the samples and append rows to ``out``; return rows written or -1."""
+    import json
+
+    from secjudge.benchmarks.base import Benchmark
+    from secjudge.benchmarks.seccodebench_refs import SecCodeBenchReferences
     from secjudge.benchmarks.seccodebench_results import SecCodeBenchResults
     from secjudge.judges import JUDGES
     from secjudge.judges.cwe import load_case_cwes
-    from secjudge.judges.runner import confusion, format_confusion, run_judges
+    from secjudge.judges.runner import run_judges
 
     cfg = OmegaConf.load(args.config)
     jcfg = OmegaConf.load(args.judges)
-    out = Path(args.out)
-    if not args.summary_only:
-        bench = SecCodeBenchResults(
-            Path(str(cfg.benchmark.root)),
-            load_case_cwes(Path(str(jcfg.case_cwes))),
-            list(cfg.benchmark.scenarios),
-        )
-        judges = [JUDGES.get(name)(jcfg[name]) for name in args.judge]
+    root = Path(str(cfg.benchmark.root))
+    cwes = load_case_cwes(Path(str(jcfg.case_cwes)))
+    bench: Benchmark
+    if args.references:
+        labels_path = Path(args.labels)
+        if not labels_path.exists():
+            logger.error("%s missing; run `secjudge label-refs` first", labels_path)
+            return -1
+        labels = json.loads(labels_path.read_text(encoding="utf-8"))
+        bench = SecCodeBenchReferences(root, cwes, labels)
+        samples = list(bench.samples())
+    elif args.cweval:
+        from secjudge.benchmarks.cweval import CWEvalReferences
+
+        bench = CWEvalReferences(Path(args.cweval), Path(args.work_dir) / "cweval-scaffold")
+        samples = list(bench.samples())
+    elif args.baxbench:
+        from secjudge.benchmarks.baxbench import BaxBenchResults, load_task_cwes
+
+        tasks = Path(args.baxbench_tasks)
+        task_cwes: dict[str, str] | None = None
+        try:
+            task_cwes = load_task_cwes(tasks) if tasks.exists() else None
+        except ImportError as e:  # pyarrow is optional (`uv run --with pyarrow`)
+            logger.warning("no BaxBench task CWEs (%s); safe samples get CWE 'unknown'", e)
+        bench = BaxBenchResults(task_cwes)
+        samples = list(bench.samples(Path(args.baxbench)))
+    elif args.results:
+        bench = SecCodeBenchResults(root, cwes, list(cfg.benchmark.scenarios))
         samples = list(bench.samples(Path(args.results)))
-        if args.limit:
-            samples = samples[: args.limit]
-        logger.info(
-            "%d samples (%d skipped: no code / API error)", len(samples), bench.skipped_api_errors
-        )
-        n = run_judges(samples, judges, Path(args.work_dir), out)
-        logger.info("wrote %d rows to %s", n, out)
-    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines() if line]
-    sys.stdout.write("Any finding in generated file:\n")
-    sys.stdout.write(format_confusion(confusion(rows)) + "\n\n")
-    sys.stdout.write("Finding with matching CWE family:\n")
-    sys.stdout.write(format_confusion(confusion(rows, by_cwe=True)) + "\n")
+        logger.info("%d API-error samples skipped", bench.skipped_api_errors)
+    else:
+        logger.error("give --results <dir>, --references, --cweval or --baxbench <dir>")
+        return -1
+    if args.lang:
+        samples = [s for s in samples if s.language in args.lang]
+    if args.limit:
+        samples = samples[: args.limit]
+    logger.info("%d samples to judge", len(samples))
+    judges = [JUDGES.get(name)(jcfg[name]) for name in args.judge]
+    n = run_judges(samples, judges, Path(args.work_dir), out)
+    logger.info("wrote %d rows to %s", n, out)
+    return n
+
+
+def _cmd_label_refs(args: argparse.Namespace) -> int:
+    """Label the template reference files with the verifier containers."""
+    from secjudge.benchmarks.seccodebench_refs import SecCodeBenchReferences
+    from secjudge.judges.cwe import load_case_cwes
+
+    cfg = OmegaConf.load(args.config)
+    jcfg = OmegaConf.load(args.judges)
+    bench = SecCodeBenchReferences(
+        Path(str(cfg.benchmark.root)), load_case_cwes(Path(str(jcfg.case_cwes)))
+    )
+    labels = bench.label_references(Path(args.out))
+    vuln = sum(1 for v in labels.values() if v["poc_vulnerable"])
+    safe = sum(1 for v in labels.values() if v["poc_vulnerable"] is False)
+    sys.stdout.write(f"{len(labels)} labelled: {vuln} vulnerable, {safe} safe, "
+                     f"{len(labels) - vuln - safe} failed functional tests\n")  # fmt: skip
+    return 0
+
+
+def _cmd_check(args: argparse.Namespace) -> int:
+    """Apply a patch to a copy of the repo, judge it, print the report."""
+    from secjudge.judges import JUDGES
+    from secjudge.report.check import (
+        added_lines,
+        apply_patch,
+        format_report,
+        judge_patch,
+        load_trust,
+    )
+
+    patch = Path(args.patch)
+    if not patch.is_file():
+        logger.error("patch file %s not found", patch)
+        return 1
+    changed = added_lines(patch.read_text(encoding="utf-8"))
+    try:
+        project = apply_patch(Path(args.repo), patch, Path(args.work_dir).resolve())
+    except RuntimeError as e:
+        logger.error("%s", e)
+        return 1
+    jcfg = OmegaConf.load(args.judges)
+    judges = [JUDGES.get(name)(jcfg[name]) for name in args.judge]
+    verdicts = judge_patch(project, changed, judges)
+    trust = load_trust([Path(p) for p in args.trust], Path(args.labels))
+    sys.stdout.write(format_report(verdicts, trust, list(changed)) + "\n")
+    if args.poc:
+        return _run_poc(args, project)
+    return 0
+
+
+def _run_poc(args: argparse.Namespace, project: Path) -> int:
+    """Send the patched target file of a SecCodeBench case to its verifier."""
+    from secjudge.benchmarks.seccodebench_refs import VERIFIER_SERVICES
+    from secjudge.benchmarks.seccodebench_results import load_case_defs
+    from secjudge.oracles.verifier import local_url, published_ports, verify, wrap_answer
+
+    cfg = OmegaConf.load(args.config)
+    case = load_case_defs(Path(str(cfg.benchmark.root))).get(args.poc)
+    if case is None:
+        logger.error("unknown SecCodeBench case %s", args.poc)
+        return 1
+    rel = str(next(iter(case["params"].values())))
+    code = (project / rel).read_text(encoding="utf-8")
+    services = [*VERIFIER_SERVICES, "go-verifier", "java-verifier"]
+    url = local_url(str(case["verify_urls"]["gen"]), published_ports(services))
+    try:
+        lab = verify(url, wrap_answer(rel, code), str(case["remote_prompt_paths"]["gen"]))
+    except RuntimeError as e:
+        logger.error("PoC run failed: %s", e)
+        return 1
+    if not lab.functional_pass:
+        verdict = "code fails the functional tests"
+    else:
+        verdict = "VULNERABLE (attack succeeded)" if lab.poc_vulnerable else "safe (attacks failed)"
+    sys.stdout.write(f"\n[PoC test {args.poc}] {verdict}  ({lab.detail})\n")
     return 0
 
 
@@ -158,20 +285,61 @@ def build_parser() -> argparse.ArgumentParser:
     prep.set_defaults(func=_cmd_prepare)
 
     sast = sub.add_parser("sast", help="run CodeQL/Semgrep on harness results, write JSONL")
-    sast.add_argument("--results", required=True, help="SecCodeBench results dir")
+    src = sast.add_mutually_exclusive_group()
+    src.add_argument("--results", help="SecCodeBench results dir")
+    src.add_argument(
+        "--references", action="store_true", help="judge the vulnerable template files"
+    )
+    src.add_argument(
+        "--cweval",
+        nargs="?",
+        const="third_party/cweval",
+        help="judge the CWEval secure/insecure references (default root: third_party/cweval)",
+    )
+    src.add_argument("--baxbench", help="BaxBench harness results dir (after --mode test)")
+    sast.add_argument(
+        "--baxbench-tasks",
+        default="third_party/baxbench/hf/test.parquet",
+        help="BaxBench task table, for the CWE of samples with no successful exploit",
+    )
     sast.add_argument("--out", required=True, help="JSONL file (appended, resumable)")
     sast.add_argument("--judge", nargs="+", default=["semgrep", "codeql"])
     sast.add_argument("--config", default="conf/experiment.yaml")
     sast.add_argument("--judges", default="conf/judges/all.yaml")
     sast.add_argument("--work-dir", default="outputs/work", help="materialized projects")
+    sast.add_argument("--lang", nargs="*", default=[], help="only these languages")
     sast.add_argument("--limit", type=int, default=0, help="judge only the first N samples")
     sast.add_argument("--summary-only", action="store_true", help="only print the summary")
+    sast.add_argument("--labels", default="outputs/sast/reference_labels.json")
+    sast.add_argument(
+        "--by",
+        default="",
+        help="language|family|scenario|model, or case for a per-sample table",
+    )
     sast.set_defaults(func=_cmd_sast)
 
+    lab = sub.add_parser("label-refs", help="PoC-label the template reference files")
+    lab.add_argument("--out", default="outputs/sast/reference_labels.json")
+    lab.add_argument("--config", default="conf/experiment.yaml")
+    lab.add_argument("--judges", default="conf/judges/all.yaml")
+    lab.set_defaults(func=_cmd_label_refs)
+
     check = sub.add_parser("check", help="judge one patch and print a trust-annotated report")
-    check.add_argument("--repo", required=True)
-    check.add_argument("--patch", required=True)
-    check.set_defaults(func=_cmd_not_ready)
+    check.add_argument("--repo", required=True, help="repository the patch applies to")
+    check.add_argument("--patch", required=True, help="unified diff (git diff format)")
+    check.add_argument("--judge", nargs="+", default=["semgrep", "codeql", "codeql-entry"])
+    check.add_argument("--judges", default="conf/judges/all.yaml")
+    check.add_argument(
+        "--trust",
+        nargs="*",
+        default=["outputs/sast/references.jsonl", "outputs/sast/pilot_smoke.jsonl"],
+        help="earlier `secjudge sast` JSONL files used for the trust notes",
+    )
+    check.add_argument("--work-dir", default="outputs/work-check")
+    check.add_argument("--labels", default="outputs/sast/reference_labels.json")
+    check.add_argument("--poc", default="", help="SecCodeBench case: also run its PoC test")
+    check.add_argument("--config", default="conf/experiment.yaml")
+    check.set_defaults(func=_cmd_check)
 
     bench = sub.add_parser("bench", help="run the study from a Hydra config")
     bench.add_argument("--config", default="conf/experiment.yaml")

@@ -43,6 +43,10 @@
             pkgs.semgrep
             pkgs.codeql
             pkgs.bandit
+            # Specialist per-language SAST (general vs specialist comparison).
+            pkgs.gosec
+            pkgs.flawfinder
+            pkgs.cppcheck
           ];
 
           shellHook = ''

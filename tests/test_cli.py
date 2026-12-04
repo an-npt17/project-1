@@ -14,7 +14,10 @@ def test_version(capsys: pytest.CaptureFixture[str]) -> None:
 
 def test_unimplemented_commands_exit_2() -> None:
     assert cli.main(["bench"]) == 2
-    assert cli.main(["check", "--repo", ".", "--patch", "x.diff"]) == 2
+
+
+def test_check_missing_patch_exits_1() -> None:
+    assert cli.main(["check", "--repo", ".", "--patch", "no-such.diff"]) == 1
 
 
 def test_doctor_reports_missing(monkeypatch: pytest.MonkeyPatch) -> None:

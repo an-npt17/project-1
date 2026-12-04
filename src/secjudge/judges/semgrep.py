@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +81,11 @@ class SemgrepJudge(Judge):
             self._rule_files = [fetch_ruleset(r, self.cache_dir) for r in self.rulesets]
         return self._rule_files
 
+    def _short_rule(self, rule_id: str) -> str:
+        """Drop the dotted cache path Semgrep puts in front of local rule IDs."""
+        prefix = ".".join(self.cache_dir.parts[1:]) + "."
+        return rule_id.removeprefix(prefix)
+
     def judge(self, project_dir: Path, target_files: list[str]) -> Verdict:
         start = time.monotonic()
         try:
@@ -92,7 +98,10 @@ class SemgrepJudge(Judge):
                     *target_files,
                 ]  # fmt: skip
                 run_tool(cmd, cwd=project_dir, timeout=self.timeout)
-                findings = parse_sarif(sarif, target_files)
+                findings = [
+                    replace(f, rule_id=self._short_rule(f.rule_id))
+                    for f in parse_sarif(sarif, target_files)
+                ]
         except ToolError as e:
             return Verdict(self.name, False, error=str(e), seconds=time.monotonic() - start)
         return Verdict(self.name, bool(findings), tuple(findings), seconds=time.monotonic() - start)

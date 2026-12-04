@@ -20,3 +20,47 @@ codeql:
   threads: 0
   ram_mb: 4096
   timeout: 1800
+
+# Same CodeQL setup plus an entry stub (request data -> function parameters).
+codeql-entry: ${codeql}
+
+# --- Added 2026-12-04: general vs specialist SAST, plus a formal judge. ---
+# Binaries and rules installed by scripts/setup_tools.sh (pins in third_party/PINS.md).
+opengrep:
+  binary: third_party/tools/opengrep
+  rules_dir: third_party/tools/opengrep-rules
+  security_only: true   # drop rules not tagged "security"
+  timeout: 600
+
+# Same rules plus --taint-intrafile (cross-function taint inside one file).
+opengrep-taint: ${opengrep}
+
+# Specialist tools, one per language (from the Nix dev shell). Tool defaults.
+bandit:
+  min_severity: LOW
+  min_confidence: LOW
+  timeout: 300
+
+gosec:
+  min_severity: LOW
+  min_confidence: LOW
+  timeout: 600
+
+flawfinder:
+  minlevel: 1           # flawfinder's default
+  timeout: 300
+
+cppcheck:
+  severities: [error, warning]   # with a CWE attribute only
+  timeout: 300
+
+# Formal judge: bounded model checking, C/C++ only.
+esbmc:
+  binary: third_party/tools/esbmc/release/bin/esbmc
+  unwind: 10
+  timeout: 120          # seconds per ESBMC call (one per entry function)
+  overflow_check: true
+  extra_args: []
+  system_include: auto  # gcc libc headers via --idirafter (ESBMC lacks unistd.h etc.)
+  multi_property: true  # report every violation (the first is often in the harness)
+  harness_marker: BEGIN ENTRYPOINT  # CWEval test main(); violations there are dropped

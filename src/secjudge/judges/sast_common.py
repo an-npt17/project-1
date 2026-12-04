@@ -41,9 +41,16 @@ class ToolError(RuntimeError):
 
 
 def run_tool(
-    cmd: Sequence[str], cwd: Path, timeout: int, env: Mapping[str, str] | None = None
+    cmd: Sequence[str],
+    cwd: Path,
+    timeout: int,
+    env: Mapping[str, str] | None = None,
+    ok_codes: frozenset[int] = frozenset({0}),
 ) -> str:
     """Run ``cmd`` and return stdout.
+
+    ``ok_codes`` lists exit codes that are not failures (Bandit and gosec exit
+    1 when they report issues).
 
     Raises:
         ToolError: On non-zero exit or timeout. The message keeps the last
@@ -62,7 +69,29 @@ def run_tool(
         )
     except subprocess.TimeoutExpired as e:
         raise ToolError(f"{cmd[0]} timed out after {timeout}s") from e
-    if proc.returncode != 0:
+    if proc.returncode not in ok_codes:
         tail = "\n".join((proc.stderr or proc.stdout).strip().splitlines()[-15:])
         raise ToolError(f"{' '.join(cmd[:3])} exited {proc.returncode}: {tail}")
     return proc.stdout
+
+
+def norm_path(path: str) -> str:
+    """Make a tool-reported path comparable with project-relative paths."""
+    path = path.removeprefix("file://")
+    while path.startswith("./"):
+        path = path[2:]
+    return path
+
+
+def in_targets(path: str, target_files: Sequence[str]) -> str | None:
+    """Return the target file that ``path`` points at, or None.
+
+    Tools report paths relative to their cwd or absolute, so a suffix match on
+    the project-relative target path is used.
+    """
+    p = norm_path(path)
+    for t in target_files:
+        t = norm_path(t)
+        if p == t or p.endswith("/" + t):
+            return t
+    return None

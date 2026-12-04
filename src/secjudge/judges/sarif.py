@@ -31,11 +31,15 @@ def _rule_tags(run: dict[str, Any]) -> dict[str, list[str]]:
     return tags
 
 
-def parse_sarif(path: Path, target_files: Iterable[str]) -> list[Finding]:
+def parse_sarif(
+    path: Path, target_files: Iterable[str], require_tag: str | None = None
+) -> list[Finding]:
     """Return findings that fall in ``target_files``, one per (rule, file, line).
 
     Results without a CWE tag get ``cwe="unknown"``; they still count as a
     security finding because both tools only run security rules here.
+    With ``require_tag``, results of rules without that tag are dropped
+    (Opengrep loads a whole language folder, including non-security rules).
     """
     targets = {_norm(t) for t in target_files}
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -53,6 +57,8 @@ def parse_sarif(path: Path, target_files: Iterable[str]) -> list[Finding]:
                 continue
             line = int(phys.get("region", {}).get("startLine", 0))
             rule = str(res.get("ruleId", ""))
+            if require_tag is not None and require_tag not in tags.get(rule, []):
+                continue
             if (rule, file, line) in seen:
                 continue
             seen.add((rule, file, line))

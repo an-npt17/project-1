@@ -36,10 +36,18 @@ class Judge(ABC):
     """Decide whether the generated code in a project is vulnerable."""
 
     name: str = "base"
+    # Benchmark languages the judge supports; None means every language.
+    # Specialist tools (Bandit, gosec, ...) and ESBMC set this, and the runner
+    # writes no row for other languages instead of a fake "safe" verdict.
+    languages: frozenset[str] | None = None
 
     def __init__(self, cfg: Mapping[str, Any]) -> None:
         """Build the judge from its config section (``conf/judges/*.yaml``)."""
         self.cfg = cfg
+
+    def applies_to(self, language: str) -> bool:
+        """True when the judge supports samples in ``language``."""
+        return self.languages is None or language in self.languages
 
     @abstractmethod
     def judge(self, project_dir: Path, target_files: list[str]) -> Verdict:

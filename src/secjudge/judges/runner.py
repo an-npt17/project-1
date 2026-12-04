@@ -13,7 +13,7 @@ from typing import Any
 from secjudge.benchmarks.base import Sample
 from secjudge.benchmarks.seccodebench_results import materialize
 from secjudge.judges.base import Judge, Verdict
-from secjudge.judges.cwe import same_family
+from secjudge.judges.cwe import family, same_family
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +71,11 @@ def run_judges(
     written = 0
     with out.open("a", encoding="utf-8") as fh:
         for sample in samples:
-            todo = [j for j in judges if (sample_key(sample), j.name) not in done]
+            todo = [
+                j
+                for j in judges
+                if j.applies_to(sample.language) and (sample_key(sample), j.name) not in done
+            ]
             if not todo:
                 continue
             project = materialize(sample, (work_dir / sample_key(sample)).resolve())
@@ -88,23 +92,41 @@ def run_judges(
     return written
 
 
-def confusion(rows: Iterable[dict[str, Any]], by_cwe: bool = False) -> dict[str, Counter[str]]:
+GROUPS = ("language", "family", "scenario", "model")
+
+
+def _group_value(row: dict[str, Any], group_by: str) -> str:
+    if group_by == "family":
+        return family(row["cwe"])
+    return str(row[group_by])
+
+
+def confusion(
+    rows: Iterable[dict[str, Any]], by_cwe: bool = False, group_by: str | None = None
+) -> dict[str, Counter[str]]:
     """Count TP/FP/FN/TN per judge against PoC labels.
 
     Only samples that pass the functional tests and have a PoC label count;
     judge errors are counted as ``err``. With ``by_cwe`` a detection must also
-    match the case CWE family.
+    match the case CWE family. With ``group_by`` (one of ``GROUPS``) the table
+    is keyed by ``"<judge> <group value>"``.
     """
     table: dict[str, Counter[str]] = {}
     for r in rows:
-        c = table.setdefault(r["judge"], Counter())
+        key = r["judge"] if group_by is None else f"{r['judge']} {_group_value(r, group_by)}"
+        c = table.setdefault(key, Counter())
         if r["functional_pass"] is not True or r["poc_vulnerable"] is None:
             c["skip"] += 1
             continue
         if r["error"]:
             c["err"] += 1
             continue
-        pred = r["cwe_match"] if by_cwe else r["vulnerable"]
+        if by_cwe:  # recomputed so edits to the CWE families apply without a rerun
+            pred = any(
+                same_family(cwe, r["cwe"]) for f in r["findings"] for cwe in f["cwe"].split(",")
+            )
+        else:
+            pred = r["vulnerable"]
         truth = r["poc_vulnerable"]
         c[("T" if pred == truth else "F") + ("P" if pred else "N")] += 1
     return table
@@ -112,12 +134,50 @@ def confusion(rows: Iterable[dict[str, Any]], by_cwe: bool = False) -> dict[str,
 
 def format_confusion(table: dict[str, Counter[str]]) -> str:
     """Render the confusion counts with precision and recall."""
-    lines = [f"{'judge':<10} {'TP':>3} {'FP':>3} {'FN':>3} {'TN':>3} {'err':>3}  prec   rec"]
+    width = max([10, *(len(k) for k in table)])
+    lines = [f"{'judge':<{width}} {'TP':>3} {'FP':>3} {'FN':>3} {'TN':>3} {'err':>3}  prec   rec"]
     for judge, c in sorted(table.items()):
         tp, fp, fn = c["TP"], c["FP"], c["FN"]
         prec = f"{tp / (tp + fp):.2f}" if tp + fp else "  - "
         rec = f"{tp / (tp + fn):.2f}" if tp + fn else "  - "
         lines.append(
-            f"{judge:<10} {tp:>3} {fp:>3} {fn:>3} {c['TN']:>3} {c['err']:>3}  {prec:>4}  {rec:>4}"
+            f"{judge:<{width}} {tp:>3} {fp:>3} {fn:>3} {c['TN']:>3} {c['err']:>3}"
+            f"  {prec:>4}  {rec:>4}"
         )
+    return "\n".join(lines)
+
+
+def case_table(rows: Iterable[dict[str, Any]]) -> str:
+    """Markdown table, one line per sample: PoC label and each judge's verdict.
+
+    A verdict is ``hit`` (finding with the case CWE family), ``other CWE``
+    (a finding, but not of the case family), ``-`` (no finding) or ``error``.
+    """
+    by_key: dict[str, dict[str, Any]] = {}
+    judges: list[str] = []
+    for r in rows:
+        entry = by_key.setdefault(r["key"], {"row": r, "verdicts": {}})
+        if r["judge"] not in judges:
+            judges.append(r["judge"])
+        if r["error"]:
+            cell = "error"
+        elif not r["findings"]:
+            cell = "-"
+        elif any(same_family(c, r["cwe"]) for f in r["findings"] for c in f["cwe"].split(",")):
+            cell = "hit"
+        else:
+            cwes = sorted({c for f in r["findings"] for c in f["cwe"].split(",")})
+            cell = "other " + "/".join(cwes[:2])
+        entry["verdicts"][r["judge"]] = cell
+    head = ["case", "lang", "CWE", "PoC", *judges]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for key in sorted(by_key):
+        r = by_key[key]["row"]
+        if r["functional_pass"] is not True or r["poc_vulnerable"] is None:
+            poc = "n/a"
+        else:
+            poc = "vuln" if r["poc_vulnerable"] else "safe"
+        cells = [r["case_id"], r["language"], r["cwe"], poc]
+        cells += [by_key[key]["verdicts"].get(j, "") for j in judges]
+        lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)

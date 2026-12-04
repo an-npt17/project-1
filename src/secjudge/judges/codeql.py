@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import tempfile
 import time
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from secjudge.judges import register_judge
 from secjudge.judges.base import Judge, Verdict
+from secjudge.judges.entry_stubs import entry_stub
 from secjudge.judges.sarif import parse_sarif
 from secjudge.judges.sast_common import ToolError, language_of, run_tool
 
@@ -86,3 +89,31 @@ class CodeQLJudge(Judge):
                 )
             findings = parse_sarif(sarif, target_files)
         return Verdict(self.name, bool(findings), tuple(findings), seconds=time.monotonic() - start)
+
+
+@register_judge("codeql-entry")
+class CodeQLEntryJudge(CodeQLJudge):
+    """CodeQL with an entry stub appended to the generated file.
+
+    Same queries as ``codeql``. Before the scan, a web route that feeds request
+    data into each generated function is appended (see ``entry_stubs``), so
+    function parameters count as untrusted. Findings on the stub lines are
+    dropped. Languages without a stub are scanned as is.
+    """
+
+    name = "codeql-entry"
+
+    def judge(self, project_dir: Path, target_files: list[str]) -> Verdict:
+        target = project_dir / target_files[0]
+        code = target.read_text(encoding="utf-8")
+        stub = entry_stub(language_of(target_files), code)
+        if not stub:
+            return super().judge(project_dir, target_files)
+        n_lines = len(code.splitlines())
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "project"
+            shutil.copytree(project_dir, copy, symlinks=True)
+            (copy / target_files[0]).write_text(code + stub, encoding="utf-8")
+            verdict = super().judge(copy, target_files)
+        kept = tuple(f for f in verdict.findings if f.line <= n_lines)
+        return replace(verdict, vulnerable=bool(kept), findings=kept)

@@ -16,7 +16,7 @@ _CWE_RE = re.compile(r"cwe[-_/ ]?0*(\d+)", re.IGNORECASE)
 # on these families. Built by the team; review it when adding cases.
 CWE_FAMILIES: Mapping[str, frozenset[int]] = {
     "os-command-injection": frozenset({77, 78, 88}),
-    "code-injection": frozenset({94, 95, 470, 917, 1336}),
+    "code-injection": frozenset({94, 95, 96, 470, 917, 1336}),
     "sql-injection": frozenset({89, 564, 943}),
     "path-traversal": frozenset({22, 23, 36, 59, 73}),
     "xss": frozenset({79, 80, 116}),

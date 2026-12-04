@@ -136,7 +136,7 @@ def test_results_reader_and_materialize(tmp_path: Path) -> None:
 def test_confusion_and_cwe_match() -> None:
     v = Verdict("semgrep", True, (Finding("CWE-676,CWE-120", "a.c", 1),))
     assert cwe_match(v, "CWE-787")
-    base = {"judge": "j", "functional_pass": True, "error": None, "cwe_match": False}
+    base = {"judge": "j", "functional_pass": True, "error": None, "cwe": "CWE-78", "findings": []}
     rows = [
         {**base, "vulnerable": True, "poc_vulnerable": True},
         {**base, "vulnerable": True, "poc_vulnerable": False},
