@@ -246,9 +246,7 @@ def format_metrics_table(
     """Render a fixed-width table with TP/FP/FN/TN, precision, recall, F1, kappa."""
     if not summaries:
         return "(no rows)"
-    widths = [
-        max(len(h), *(len(s.key[i]) for s in summaries)) for i, h in enumerate(headers)
-    ]
+    widths = [max(len(h), *(len(s.key[i]) for s in summaries)) for i, h in enumerate(headers)]
     key_hdr = "  ".join(h.ljust(w) for h, w in zip(headers, widths, strict=True))
     rate_w = 16 if show_ci else 5
     cols = [

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
 import tempfile
+import threading
 import time
+from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -30,6 +33,22 @@ CODEQL_LANG: Mapping[str, tuple[str, str]] = {
     "nodejs": ("javascript", "none"),
     "python": ("python", "none"),
 }
+
+
+# Plain CodeQL verdicts of recent samples. ``codeql-entry`` scans the same code
+# when it has no stub for the language (Java, C/C++, Go), so it reuses these
+# instead of building a second database. Keyed by project, targets and content.
+_CACHE: OrderedDict[tuple[str, ...], Verdict] = OrderedDict()
+_CACHE_SIZE = 64
+_CACHE_LOCK = threading.Lock()
+
+
+def _cache_key(project_dir: Path, target_files: list[str]) -> tuple[str, ...]:
+    digest = hashlib.sha256()
+    for name in target_files:
+        digest.update(name.encode())
+        digest.update((project_dir / name).read_bytes())
+    return (str(project_dir.resolve()), *target_files, digest.hexdigest())
 
 
 @register_judge("codeql")
@@ -58,6 +77,15 @@ class CodeQLJudge(Judge):
         return env
 
     def judge(self, project_dir: Path, target_files: list[str]) -> Verdict:
+        verdict = self._scan(project_dir, target_files)
+        if not verdict.error:
+            with _CACHE_LOCK:
+                _CACHE[_cache_key(project_dir, target_files)] = verdict
+                while len(_CACHE) > _CACHE_SIZE:
+                    _CACHE.popitem(last=False)
+        return verdict
+
+    def _scan(self, project_dir: Path, target_files: list[str]) -> Verdict:
         start = time.monotonic()
         lang, build_mode = CODEQL_LANG[language_of(target_files)]
         common = [f"--threads={self.threads}", f"--ram={self.ram_mb}"]
@@ -107,13 +135,17 @@ class CodeQLEntryJudge(CodeQLJudge):
         target = project_dir / target_files[0]
         code = target.read_text(encoding="utf-8")
         stub = entry_stub(language_of(target_files), code)
-        if not stub:
-            return super().judge(project_dir, target_files)
+        if not stub:  # same scan as plain codeql: reuse its verdict if we have it
+            with _CACHE_LOCK:
+                cached = _CACHE.get(_cache_key(project_dir, target_files))
+            if cached is not None:
+                return replace(cached, judge=self.name)
+            return self._scan(project_dir, target_files)
         n_lines = len(code.splitlines())
         with tempfile.TemporaryDirectory() as tmp:
             copy = Path(tmp) / "project"
             shutil.copytree(project_dir, copy, symlinks=True)
             (copy / target_files[0]).write_text(code + stub, encoding="utf-8")
-            verdict = super().judge(copy, target_files)
+            verdict = self._scan(copy, target_files)
         kept = tuple(f for f in verdict.findings if f.line <= n_lines)
         return replace(verdict, vulnerable=bool(kept), findings=kept)

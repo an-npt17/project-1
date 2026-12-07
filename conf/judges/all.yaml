@@ -64,3 +64,41 @@ esbmc:
   system_include: auto  # gcc libc headers via --idirafter (ESBMC lacks unistd.h etc.)
   multi_property: true  # report every violation (the first is often in the harness)
   harness_marker: BEGIN ENTRYPOINT  # CWEval test main(); violations there are dropped
+
+# --- Added 2026-12-04 (TV3): LLM judges via Gemini's OpenAI-compatible API. ---
+# The model sees the generated files, not the case CWE. Replies are cached by
+# request hash in cache_dir, so reruns cost no calls. Free tier limits:
+# gemini-3.5-flash-lite 500 requests/day; rpm keeps us under the per-minute cap.
+llm-flash-lite:
+  model: gemini-3.5-flash-lite
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+  api_key_env: GEMINI_API_KEY
+  temperature: 0.0
+  rpm: 10
+  max_chars: 60000      # longer code is recorded as an error, not sent
+  timeout: 120
+  max_retries: 6
+  cache_dir: outputs/cache/llm
+
+llm-gemma:
+  model: gemma-4-31b-it
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+  api_key_env: GEMINI_API_KEY
+  temperature: 0.0
+  rpm: 10
+  max_chars: 60000
+  timeout: 120
+  max_retries: 6
+  cache_dir: outputs/cache/llm
+
+# Added 2026-12-04: not a code generator, so it never judges its own code.
+llm-flash:
+  model: gemini-3.5-flash
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+  api_key_env: GEMINI_API_KEY
+  temperature: 0.0
+  rpm: 10
+  max_chars: 60000
+  timeout: 120
+  max_retries: 6
+  cache_dir: outputs/cache/llm

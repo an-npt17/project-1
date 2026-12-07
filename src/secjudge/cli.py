@@ -178,11 +178,28 @@ def _run_sast(args: argparse.Namespace, out: Path) -> int:
         return -1
     if args.lang:
         samples = [s for s in samples if s.language in args.lang]
+    if args.functional_only:  # failed samples have no usable label
+        samples = [s for s in samples if s.functional_pass is True]
+    if args.keys:  # subset, one sample key per line
+        from secjudge.judges.runner import sample_key
+
+        wanted = set(Path(args.keys).read_text(encoding="utf-8").split())
+        samples = [s for s in samples if sample_key(s) in wanted]
     if args.limit:
         samples = samples[: args.limit]
+    if args.rewrite:  # RQ3: same keys, rewritten code; pair rows with the original run
+        from secjudge.analysis.rewrites import rewrite_sample
+
+        samples = [rewrite_sample(s, args.rewrite) for s in samples]
     logger.info("%d samples to judge", len(samples))
     judges = [JUDGES.get(name)(jcfg[name]) for name in args.judge]
-    n = run_judges(samples, judges, Path(args.work_dir), out)
+    from secjudge.judges.llm import QuotaExhausted
+
+    try:
+        n = run_judges(samples, judges, Path(args.work_dir), out, jobs=args.jobs)
+    except QuotaExhausted as e:  # rows so far are saved; rerun later resumes
+        logger.error("stopped: API quota used up (%s). Rerun later to resume.", str(e)[:200])
+        return -1
     logger.info("wrote %d rows to %s", n, out)
     return n
 
@@ -341,6 +358,44 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_stats(args: argparse.Namespace) -> int:
+    """McNemar per judge pair, self-preference (RQ4) and verdict flips (RQ3)."""
+    from secjudge.analysis import load_judgement_rows
+    from secjudge.analysis.stats import (
+        flip_stats,
+        format_flips,
+        format_paired,
+        format_self_preference,
+        paired_compare,
+        self_preference,
+    )
+
+    by_cwe = not args.any
+    keys = set(Path(args.keys).read_text(encoding="utf-8").split()) if args.keys else None
+    rows = [r for r in load_judgement_rows([Path(p) for p in args.judgements])]
+    if keys is not None:
+        rows = [r for r in rows if r["key"] in keys]
+    mode = "any finding" if args.any else "finding with matching CWE family"
+    pairs = [tuple(p.split(",", 1)) for p in args.pairs] if args.pairs else None
+    sys.stdout.write(f"=== McNemar, correct = TP or TN ({mode}) ===\n")
+    sys.stdout.write(format_paired(paired_compare(rows, pairs, by_cwe=by_cwe)) + "\n\n")
+
+    jcfg = OmegaConf.load(args.judges)
+    present = {str(r["judge"]) for r in rows}
+    judge_models = {j: str(jcfg[j].model) for j in present if j in jcfg and "model" in jcfg[j]}
+    if judge_models:
+        sys.stdout.write(
+            "=== Self-preference (RQ4): own code - other code, cluster bootstrap ===\n"
+        )
+        prefs = self_preference(rows, judge_models, by_cwe=by_cwe, n_boot=args.bootstrap)
+        sys.stdout.write(format_self_preference(prefs) + "\n\n")
+    if args.rewritten:
+        rewritten = load_judgement_rows([Path(p) for p in args.rewritten])
+        sys.stdout.write("=== Verdict flips on rewritten code (RQ3), Wilson 95% CI ===\n")
+        sys.stdout.write(format_flips(flip_stats(rows, rewritten, by_cwe=by_cwe, keys=keys)) + "\n")
+    return 0
+
+
 def _cmd_not_ready(args: argparse.Namespace) -> int:
     logger.error("`secjudge %s` is not implemented yet (see proposal §9 timeline)", args.command)
     return 2
@@ -388,6 +443,18 @@ def build_parser() -> argparse.ArgumentParser:
     sast.add_argument("--work-dir", default="outputs/work", help="materialized projects")
     sast.add_argument("--lang", nargs="*", default=[], help="only these languages")
     sast.add_argument("--limit", type=int, default=0, help="judge only the first N samples")
+    sast.add_argument("--keys", help="file with sample keys to judge (one per line)")
+    sast.add_argument(
+        "--rewrite",
+        choices=["rename_vars", "add_comments", "both"],
+        help="RQ3: judge a semantics-preserving rewrite of each sample (use a separate --out)",
+    )
+    sast.add_argument(
+        "--jobs", type=int, default=1, help="samples judged in parallel (SAST only; LLM: keep 1)"
+    )
+    sast.add_argument(
+        "--functional-only", action="store_true", help="skip samples that failed functional tests"
+    )
     sast.add_argument("--summary-only", action="store_true", help="only print the summary")
     sast.add_argument("--labels", default="outputs/sast/reference_labels.json")
     sast.add_argument(
@@ -428,6 +495,16 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("--config", default="conf/experiment.yaml")
     analyze.add_argument("--judges", default="conf/judges/all.yaml")
     analyze.set_defaults(func=_cmd_analyze)
+
+    stats = sub.add_parser("stats", help="McNemar, self-preference (RQ4) and flip rates (RQ3)")
+    stats.add_argument("--judgements", nargs="+", required=True, help="judge JSONL files")
+    stats.add_argument("--rewritten", nargs="+", help="JSONL of the same judges on rewritten code")
+    stats.add_argument("--keys", help="only these sample keys (one per line)")
+    stats.add_argument("--pairs", nargs="+", help="judge pairs as a,b (default: all pairs)")
+    stats.add_argument("--any", action="store_true", help="any finding counts (default: CWE match)")
+    stats.add_argument("--bootstrap", type=int, default=2000, help="bootstrap resamples")
+    stats.add_argument("--judges", default="conf/judges/all.yaml")
+    stats.set_defaults(func=_cmd_stats)
 
     check = sub.add_parser("check", help="judge one patch and print a trust-annotated report")
     check.add_argument("--repo", required=True, help="repository the patch applies to")
