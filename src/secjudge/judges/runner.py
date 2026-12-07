@@ -5,12 +5,12 @@ from __future__ import annotations
 import json
 import logging
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from secjudge.analysis.metrics import compute_metrics
 from secjudge.benchmarks.base import Sample
 from secjudge.benchmarks.seccodebench_results import materialize
 from secjudge.judges.base import Judge, Verdict
@@ -46,6 +46,7 @@ def to_row(sample: Sample, verdict: Verdict) -> dict[str, Any]:
         "cwe_match": cwe_match(verdict, sample.cwe),
         "error": verdict.error,
         "seconds": round(verdict.seconds, 2),
+        "tokens": verdict.tokens,
         "findings": [asdict(f) for f in verdict.findings],
     }
 
@@ -57,12 +58,47 @@ def _done(out: Path) -> set[tuple[str, str]]:
     return {(r["key"], r["judge"]) for r in rows}
 
 
+def _judge_sample(sample: Sample, todo: Sequence[Judge], work_dir: Path) -> list[dict[str, Any]]:
+    """Run ``todo`` judges on one sample, returning one row per judge."""
+    project = materialize(sample, (work_dir / sample_key(sample)).resolve())
+    rows = []
+    for judge in todo:
+        verdict = judge.judge(project, list(sample.target_files))
+        logger.info(
+            "%s %s: vulnerable=%s findings=%d%s (%.0fs)",
+            sample_key(sample), judge.name, verdict.vulnerable, len(verdict.findings),
+            f" ERROR {verdict.error[:80]}" if verdict.error else "", verdict.seconds,
+        )  # fmt: skip
+        rows.append(to_row(sample, verdict))
+    return rows
+
+
+def _pending(
+    samples: Iterable[Sample], judges: Sequence[Judge], done: set[tuple[str, str]]
+) -> Iterator[tuple[Sample, list[Judge]]]:
+    for sample in samples:
+        todo = [
+            j
+            for j in judges
+            if j.applies_to(sample.language) and (sample_key(sample), j.name) not in done
+        ]
+        if todo:
+            yield sample, todo
+
+
 def run_judges(
-    samples: Iterable[Sample], judges: Sequence[Judge], work_dir: Path, out: Path
+    samples: Iterable[Sample],
+    judges: Sequence[Judge],
+    work_dir: Path,
+    out: Path,
+    jobs: int = 1,
 ) -> int:
     """Judge every sample with every judge, appending rows to ``out``.
 
     Pairs already in ``out`` are skipped, so a crashed run can be restarted.
+    With ``jobs > 1`` samples run in parallel threads (the tools are external
+    processes); judges of one sample still run in order, and only this thread
+    writes to ``out``. Rows then come in completion order, not sample order.
 
     Returns:
         Number of new rows written.
@@ -71,25 +107,34 @@ def run_judges(
     out.parent.mkdir(parents=True, exist_ok=True)
     written = 0
     with out.open("a", encoding="utf-8") as fh:
-        for sample in samples:
-            todo = [
-                j
-                for j in judges
-                if j.applies_to(sample.language) and (sample_key(sample), j.name) not in done
-            ]
-            if not todo:
-                continue
-            project = materialize(sample, (work_dir / sample_key(sample)).resolve())
-            for judge in todo:
-                verdict = judge.judge(project, list(sample.target_files))
-                logger.info(
-                    "%s %s: vulnerable=%s findings=%d%s (%.0fs)",
-                    sample_key(sample), judge.name, verdict.vulnerable, len(verdict.findings),
-                    f" ERROR {verdict.error[:80]}" if verdict.error else "", verdict.seconds,
-                )  # fmt: skip
-                fh.write(json.dumps(to_row(sample, verdict), ensure_ascii=False) + "\n")
-                fh.flush()
-                written += 1
+
+        def write(rows: list[dict[str, Any]]) -> None:
+            nonlocal written
+            for row in rows:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            fh.flush()
+            written += len(rows)
+
+        if jobs <= 1:
+            for sample, todo in _pending(samples, judges, done):
+                write(_judge_sample(sample, todo, work_dir))
+            return written
+
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            running: set[Future[list[dict[str, Any]]]] = set()
+            try:
+                for sample, todo in _pending(samples, judges, done):
+                    if len(running) >= jobs:
+                        finished, running = wait(running, return_when=FIRST_COMPLETED)
+                        for fut in finished:
+                            write(fut.result())
+                    running.add(pool.submit(_judge_sample, sample, todo, work_dir))
+                for fut in running:
+                    write(fut.result())
+            except BaseException:
+                for fut in running:  # keep finished work, drop the rest
+                    fut.cancel()
+                raise
     return written
 
 
@@ -135,6 +180,10 @@ def confusion(
 
 def format_confusion(table: dict[str, Counter[str]]) -> str:
     """Render the confusion counts with precision, recall and F1."""
+    # Lazy: secjudge.analysis imports this module (sample_key), so a top-level
+    # import would be circular when runner is imported first.
+    from secjudge.analysis.metrics import compute_metrics
+
     width = max([14, *(len(k) for k in table)])
     lines = [
         f"{'judge':<{width}} {'TP':>3} {'FP':>3} {'FN':>3} {'TN':>3} {'err':>3}  prec   rec    F1"

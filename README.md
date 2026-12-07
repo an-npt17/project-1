@@ -61,6 +61,9 @@ uv run secjudge sast --references --judge codeql-entry --lang python nodejs \
 
 # Chạy trên kết quả sinh code của harness
 uv run secjudge sast --results outputs/smoke --out outputs/sast/pilot_smoke.jsonl
+# Chạy song song 3 mẫu cùng lúc (nhanh ~3 lần; mỗi job CodeQL dùng tới 4 GB RAM).
+# Chỉ dùng cho SAST; LLM giữ --jobs 1 vì giới hạn số lần gọi/phút.
+uv run secjudge sast --results outputs/smoke --jobs 3 --out outputs/sast/pilot_smoke.jsonl
 
 # Xem lại kết quả: tổng, theo ngôn ngữ / loại lỗ hổng, hoặc từng mẫu
 uv run secjudge sast --references --out outputs/sast/references.jsonl --summary-only --by family
@@ -85,6 +88,9 @@ uv run secjudge sast --cweval --out outputs/sast/cweval_refs.jsonl --work-dir ou
 uv run secjudge sast --cweval --out outputs/sast/cweval_refs.jsonl --summary-only --by scenario
 
 # BaxBench: cần sinh code bằng LLM trước (harness của BaxBench, --mode generate rồi --mode test)
+# Sinh code bằng gemini-3.5-flash-lite (chạy trong `nix develop`, cần GEMINI_API_KEY):
+scripts/baxbench_gemini.sh generate   # 308 bài Python/JS/Go
+scripts/baxbench_gemini.sh test       # test chức năng + tấn công (Docker)
 uv run --with pyarrow secjudge sast --baxbench third_party/baxbench/results \
   --out outputs/sast/baxbench.jsonl
 ```
@@ -123,3 +129,26 @@ Giám khảo chuyên biệt và ESBMC chỉ chạy trên ngôn ngữ của chún
 (không phải "an toàn") khi code dùng thư viện ngoài mà nó không đọc được.
 
 Chi tiết phiên bản và lỗi đã biết: `third_party/PINS.md`.
+
+## 6. Giám khảo LLM (TV3)
+
+Giám khảo `llm-flash-lite` (`gemini-3.5-flash-lite`), `llm-flash`
+(`gemini-3.5-flash`) và `llm-gemma` (`gemma-4-31b-it`). `llm-flash` không dùng
+để sinh code, nên không bao giờ tự chấm code của chính nó. Mỗi model có quota
+riêng. Model chỉ thấy code (có số dòng) và tên ngôn ngữ, không
+thấy mã CWE của bài. Model trả lời JSON: có lỗ hổng không, mã CWE, dòng nào.
+Câu trả lời được lưu ở `outputs/cache/llm/`, nên chạy lại không tốn lượt gọi.
+Hết lượt gọi trong ngày thì lệnh dừng; chạy lại hôm sau sẽ làm tiếp.
+
+```bash
+set -a && . ./.env && set +a
+uv run secjudge sast --cweval --judge llm-flash-lite --out outputs/sast/cweval_llm.jsonl \
+  --work-dir outputs/work-cweval
+uv run --with pyarrow secjudge sast --baxbench third_party/baxbench/results \
+  --judge llm-flash-lite --out outputs/sast/baxbench_llm.jsonl
+uv run secjudge sast --results <thư mục kết quả SecCodeBench> --judge llm-flash-lite \
+  --out outputs/sast/seccodebench_llm.jsonl
+```
+
+Cột `tokens` trong file JSONL ghi số token của mỗi lần gọi. Cấu hình (model,
+số lần gọi mỗi phút) ở `conf/judges/all.yaml`.
